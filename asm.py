@@ -120,7 +120,8 @@ def shorten(source, org, names):
     near = set()
     for text, at in places:
         if text.startswith("jp ") and "hl" not in text:
-            to = labels.get(text.split(",")[-1].split()[-1])
+            name = text.split(",")[-1].split()[-1]
+            to = None if name in names else labels.get(name)   # a name from outside has no real address yet
             if to is not None and abs(to - at) < 120 and (text.count(",") == 0 or text[3:].split(",")[0] in CC): near.add(at)
     out, n = [], 0
     for line in source.splitlines():

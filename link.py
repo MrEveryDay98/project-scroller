@@ -169,6 +169,15 @@ def build(nes):
     lists = bytearray(); heads = bytearray()
     for n in range(256): heads += (0x4200 + len(lists)).to_bytes(2, "little"); lists += b"".join(buckets[n]) + b"\0"
     put(vec, 0, heads + lists)
+    # graphics banks that are nearly alike: which tiles to change to get from one to the other
+    few, index = bytearray(), bytearray()
+    for a in range(16):
+        for b in range(16):
+            d = [t for t in range(512) if tiles[a * 8192 + t * 16:][:16] != tiles[b * 8192 + t * 16:][:16]]
+            index += (0x5200 + len(few) if 0 < len(d) <= 40 else 0).to_bytes(2, "little")
+            if 0 < len(d) <= 40: few += bytes([len(d)]) + b"".join((t * 16).to_bytes(2, "little") for t in d)
+    if len(heads + lists) > 0x1000: raise ValueError("the list of jump targets is too long")
+    put(vec, 0x1000, index + few)
     jp = lambda n: b"\xC3" + names[n].to_bytes(2, "little")
     rom[0x38:0x3B] = jp("crash"); rom[0x40:0x43] = jp("vblank"); rom[0x48:0x4B] = jp("stat")
     rom[0x100:0x104] = b"\x00" + jp("start"); rom[0x104:0x150] = bytes(0x4C)

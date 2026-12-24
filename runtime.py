@@ -5,7 +5,10 @@ $8C NMI allowed, $8D NMI running, $8E $2001, $8F $2000, $90/$91 scroll, $92 writ
 $95 read buffer, $96 palette changed, $97/$98 split asked for / in use, $99/$9A Game Boy scroll, $9B/$9C camera,
 $9D first column on the map, $9E buttons, $9F poll toggle, $A0 graphics bank, $A1 blank, $A2 mirroring, $A3 column to
 copy, $A4 place in the status bar, $A5 colours ready, $A6 scratch, $A7 end of the sprites in use, $A8 a frame passed
-during an update, so the next one starts at once. Work memory: $C800 sprites, $CA00 NES palette, $CA20 its colours, bank 2 at $D000
+during an update, so the next one starts at once,
+$A9 height of the camera for sprites, $AA/$AB bits written to the cartridge chip.
+With the NES screens one above the other: $AC first of 60 rows on the map, $AD the map's row for it, $AE rows whose
+colours changed; $AF everything has to be copied again. Work memory: $C800 sprites, $CA00 NES palette, $CA20 its colours, bank 2 at $D000
 the two NES screens."""
 
 SOURCE = """
@@ -62,6 +65,7 @@ dma_copy: ld a,(hl+)
  ld a,$FF
  ldh ($A0),a
  ldh ($A3),a
+ ldh ($AE),a
  ldh ($45),a
  ld a,1
  ldh ($86),a
@@ -283,8 +287,53 @@ swapprg: ldh ($85),a
  ldh ($80),a
  ret
 setctrl: and 3
+ ld h,a
+ ldh a,($A2)
+ cp h
+ ld a,h
  ldh ($A2),a
+ jr z,setctrl_same
+ ld a,1
+ ldh ($AF),a
+setctrl_same:
  xor a
+ ret
+wmapper: push af
+ bit 7,a
+ jr z,wm_bit
+ xor a
+ ldh ($AA),a
+ ldh ($AB),a
+ pop af
+ ret
+wm_bit: rrca
+ ldh a,($AB)
+ rra
+ ldh ($AB),a
+ ldh a,($AA)
+ inc a
+ ldh ($AA),a
+ cp 5
+ jr nz,wm_out
+ xor a
+ ldh ($AA),a
+ ldh a,($AB)
+ rrca
+ rrca
+ rrca
+ and 31
+ bit 6,h
+ jr nz,wm_high
+ bit 5,h
+ jr z,wm_ctrl
+ call swapchr
+ jr wm_out
+wm_ctrl: call setctrl
+ jr wm_out
+wm_high: bit 5,h
+ jr z,wm_out
+ ldh ($85),a
+wm_out: pop af
  ret
 swapchr: srl a
  and 15
@@ -292,33 +341,106 @@ swapchr: srl a
  ldh a,($A0)
  cp h
  ret z
- ld a,h
- ldh ($A0),a
  push bc
  push de
- di
+ ld b,a
+ ld c,h
+ ld a,h
+ ldh ($A0),a
+ ldh a,($FF)
+ push af
+ and 2
+ ldh ($FF),a
+ ldh a,($4F)
+ push af
+ bit 7,b
+ jr nz,chr_all
+ ld a,VECBANK
+ ld ($2000),a
+ ld a,b
+ swap a
+ or c
+ ld l,a
+ ld h,$28
+ add hl,hl
+ ld a,(hl+)
+ ld h,(hl)
+ ld l,a
+ or h
+ jr z,chr_all
+ call chr_few
+ jr chr_end
+chr_all: ld a,c
  srl a
  ld d,$40
  jr nc,chr_low
  ld d,$60
 chr_low: add a,CHRBANK
  ld ($2000),a
- ldh a,($4F)
- push af
  xor a
  ldh ($4F),a
  call chr_half
  ld a,1
  ldh ($4F),a
  call chr_half
+chr_end: ldh a,($86)
+ ld ($2000),a
  pop af
  ldh ($4F),a
- ldh a,($86)
- ld ($2000),a
- ei
+ pop af
+ ldh ($FF),a
  pop de
  pop bc
  xor a
+ ret
+chr_few: ld a,(hl+)
+ ld b,a
+cf1: push bc
+ ld a,VECBANK
+ ld ($2000),a
+ ld a,(hl+)
+ ld e,a
+ ld a,(hl+)
+ ld d,a
+ push hl
+ ld a,c
+ srl a
+ ld h,$40
+ jr nc,cf2
+ ld h,$60
+cf2: add a,CHRBANK
+ ld ($2000),a
+ ld a,d
+ and $1F
+ or h
+ ld h,a
+ ld l,e
+ ld a,d
+ and $10
+ swap a
+ ldh ($4F),a
+ ld a,d
+ and $0F
+ or $80
+ ld d,a
+ ld b,8
+cf3: ld c,(hl)
+ inc hl
+cf4: ldh a,($41)
+ and 2
+ jr nz,cf4
+ ld a,c
+ ld (de),a
+ inc e
+ ld a,(hl+)
+ ld (de),a
+ inc de
+ dec b
+ jr nz,cf3
+ pop hl
+ pop bc
+ dec b
+ jr nz,cf1
  ret
 chr_half: ld b,$80
  call chr_2k
@@ -522,6 +644,9 @@ w2007_to: ldh a,($94)
  ld (hl),a
  push bc
  ld c,a
+ ldh a,($A2)
+ cp 3
+ jr z,w2007_row
  ld a,h
  and 3
  cp 3
@@ -571,6 +696,192 @@ w2007_down: ldh a,($94)
  inc a
  ldh ($93),a
  pop af
+ ret
+w2007_row: ld a,h
+ and 3
+ cp 3
+ jr nz,wr_tile
+ ld a,l
+ cp $C0
+ jr nc,wr_attr
+wr_tile: push hl
+ call rowof
+ call rowaddr
+ pop bc
+ jr c,w2007_out
+ ld a,c
+ and 31
+ or l
+ ld l,a
+ ld a,(bc)
+ ld c,a
+ di
+wr_wait: ldh a,($41)
+ and 2
+ jr nz,wr_wait
+ ld (hl),c
+ ei
+ jr w2007_out
+wr_attr: ld a,l
+ and $38
+ rrca
+ bit 2,h
+ jr z,wr_page
+ add a,30
+wr_page: ld b,a
+ ldh a,($AE)
+ cp b
+ jr z,w2007_out
+ cp $FF
+ call nz,attr_rows
+ ld a,b
+ ldh ($AE),a
+ jr w2007_out
+rowof: ld a,l
+ rlca
+ rlca
+ rlca
+ and 7
+ ld b,a
+ ld a,h
+ and 3
+ add a,a
+ add a,a
+ add a,a
+ or b
+ bit 2,h
+ ret z
+ add a,30
+ ret
+rowaddr: ld b,a
+ ldh a,($AC)
+ ld h,a
+ ld a,b
+ sub h
+ jr nc,ra1
+ add a,60
+ra1: cp 32
+ ccf
+ ret c
+ ld h,a
+ ldh a,($AD)
+ add a,h
+ and 31
+ rrca
+ rrca
+ rrca
+ ld h,a
+ and $E0
+ ld l,a
+ ld a,h
+ and 3
+ or $98
+ ld h,a
+ ret
+attr_rows: push bc
+ push de
+ push hl
+ ld b,4
+at1: push bc
+ push af
+ call copyrow
+ pop af
+ pop bc
+ inc a
+ cp 60
+ jr c,at2
+ xor a
+at2: dec b
+ jr nz,at1
+ pop hl
+ pop de
+ pop bc
+ ret
+copyrow: ld c,a
+ call rowaddr
+ ret c
+ ldh a,($FF)
+ push af
+ and 2
+ ldh ($FF),a
+ ld d,$D0
+ ld a,c
+ sub 30
+ jr c,cr1
+ ld c,a
+ ld d,$D4
+cr1: ld a,c
+ rrca
+ rrca
+ rrca
+ ld e,a
+ and 3
+ or d
+ ld d,a
+ ld a,e
+ and $E0
+ ld e,a
+cr2: ld a,(de)
+ ld b,a
+cr3: ldh a,($41)
+ and 2
+ jr nz,cr3
+ ld (hl),b
+ inc e
+ inc l
+ ld a,l
+ and 31
+ jr nz,cr2
+ ld a,l
+ sub 32
+ ld l,a
+ ld a,d
+ or 3
+ ld d,a
+ ld a,c
+ and $1C
+ add a,a
+ or $C0
+ ld e,a
+ ldh a,($4F)
+ push af
+ ld a,1
+ ldh ($4F),a
+cr4: ld a,(de)
+ bit 1,c
+ jr z,cr5
+ swap a
+cr5: push bc
+ push de
+ ld b,a
+ and 3
+ call attr_bits
+ ld d,a
+ call cr_two
+ ld a,b
+ rrca
+ rrca
+ and 3
+ call attr_bits
+ ld d,a
+ call cr_two
+ pop de
+ pop bc
+ inc e
+ ld a,e
+ and 7
+ jr nz,cr4
+ pop af
+ ldh ($4F),a
+ pop af
+ ldh ($FF),a
+ ret
+cr_two: call cr_one
+cr_one: ldh a,($41)
+ and 2
+ jr nz,cr_one
+ ld (hl),d
+ inc l
  ret
 w2007_h: call ntplace
  jr w2007_to
@@ -809,8 +1120,17 @@ vb_plain: ld a,$97
  ldh ($43),a
  ldh a,($9A)
  ldh ($42),a
+ ld b,a
+ ldh a,($A2)
+ cp 3
  ld a,$FF
- ldh ($45),a
+ jr z,vb_jump
+ ld a,239
+ sub b
+ cp 143
+ jr c,vb_jump
+ ld a,$FF
+vb_jump: ldh ($45),a
 vb_scrolled: ldh a,($A5)
  and a
  jr z,vb_nopal
@@ -938,6 +1258,15 @@ stat: push af
 st1: ldh a,($41)
  and 3
  jr nz,st1
+ ldh a,($98)
+ and a
+ jr nz,st_bar
+ ldh a,($9A)
+ add a,16
+ ldh ($42),a
+ pop af
+ reti
+st_bar:
  ld a,$97
  ldh ($40),a
  ldh a,($99)
@@ -1065,13 +1394,39 @@ frame_end: ldh a,($97)
  ld b,a
  ldh a,($91)
  add a,b
- ldh ($9A),a
+ jr c,fe_wrap
+ cp 240
+ jr c,fe_inside
+fe_wrap: sub 240
+fe_inside: ldh ($9A),a
+ ld a,b
+ ldh ($A9),a
+ ldh a,($A2)
+ cp 3
+ jr nz,fe_window
+ ldh a,($9B)
+ ld b,a
+ ldh a,($90)
+ add a,b
+ ldh ($99),a
+ call rows
+ jr fe_sprites
  jr fe_window
 fe_side: call camera
  ldh a,($9C)
  sub 16
  ldh ($9A),a
-fe_window: ldh a,($9B)
+ ldh ($A9),a
+fe_window: ldh a,($AF)
+ and a
+ jr z,fe_same
+ xor a
+ ldh ($AF),a
+ ldh a,($9D)
+ add a,32
+ and 63
+ ldh ($9D),a
+fe_same: ldh a,($9B)
  ld b,a
  ldh a,($90)
  add a,b
@@ -1103,6 +1458,144 @@ fe1: and 1
  ldh ($9D),a
  call refresh
  jr fe_sprites
+rows: ldh a,($8F)
+ bit 1,a
+ ld a,0
+ jr z,ro1
+ ld a,30
+ro1: ld c,a
+ ldh a,($91)
+ ld b,a
+ ldh a,($9C)
+ add a,b
+ ld b,a
+ jr c,ro2
+ cp 240
+ jr c,ro3
+ro2: ld a,b
+ sub 240
+ ld b,a
+ ld a,c
+ xor 30
+ ld c,a
+ro3: ld a,b
+ rrca
+ rrca
+ rrca
+ and 31
+ add a,c
+ ld c,a
+ sub 6
+ jr nc,ro4
+ add a,60
+ro4: ld d,a
+ ldh a,($AF)
+ and a
+ jr nz,ro_all
+ ldh a,($AC)
+ ld e,a
+ ld a,d
+ sub e
+ jr nc,ro5
+ add a,60
+ro5: and a
+ jr z,ro_done
+ cp 9
+ jr c,ro_down
+ cp 52
+ jr nc,ro_up
+ro_all: xor a
+ ldh ($AF),a
+ ldh ($AD),a
+ dec a
+ ldh ($AE),a
+ ld a,d
+ ldh ($AC),a
+ ld e,32
+ro6: push bc
+ push de
+ call copyrow
+ pop de
+ pop bc
+ inc d
+ ld a,d
+ cp 60
+ jr c,ro7
+ xor a
+ ld d,a
+ro7: dec e
+ jr nz,ro6
+ jr ro_done
+ro_down: ld e,a
+ro8: ldh a,($AC)
+ inc a
+ cp 60
+ jr c,ro9
+ xor a
+ro9: ldh ($AC),a
+ ldh a,($AD)
+ inc a
+ and 31
+ ldh ($AD),a
+ ldh a,($AC)
+ add a,31
+ cp 60
+ jr c,ro10
+ sub 60
+ro10: push bc
+ push de
+ call copyrow
+ pop de
+ pop bc
+ dec e
+ jr nz,ro8
+ jr ro_done
+ro_up: ld e,a
+ro11: ldh a,($AD)
+ dec a
+ and 31
+ ldh ($AD),a
+ ldh a,($AC)
+ and a
+ jr nz,ro12
+ ld a,60
+ro12: dec a
+ ldh ($AC),a
+ push bc
+ push de
+ call copyrow
+ pop de
+ pop bc
+ inc e
+ ld a,e
+ cp 60
+ jr nz,ro11
+ro_done: ldh a,($AE)
+ cp $FF
+ jr z,ro13
+ push bc
+ call attr_rows
+ pop bc
+ ld a,$FF
+ ldh ($AE),a
+ro13: ldh a,($AC)
+ ld e,a
+ ld a,c
+ sub e
+ jr nc,ro14
+ add a,60
+ro14: ld e,a
+ ldh a,($AD)
+ add a,e
+ add a,a
+ add a,a
+ add a,a
+ ld e,a
+ ld a,b
+ and 7
+ or e
+ ldh ($9A),a
+ ret
 fe_right: ldh a,($A3)
  inc a
  jr nz,fe_sprites
@@ -1160,7 +1653,7 @@ sp_bar:
 sp2:
  add a,17
  ld b,a
- ldh a,($9A)
+ ldh a,($A9)
  ld ($CAF9),a
  ld a,b
  push hl

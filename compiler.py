@@ -177,7 +177,9 @@ class Emitter:
         return f[:-1] + [f"{op} (hl)"] if f[-1] == "ld l,(hl)" else f + [f"{op} l"]
 
     def store(self, r, mode, arg):
-        if arg >= 0x8000 and mode != "iny": return []
+        if arg >= 0x8000 and mode != "iny":                    # the cartridge chip
+            w = [f"ld h,${arg >> 8:02X}", "call wmapper"]
+            return w if r == "a" else [f"ldh ({h(TA)}),a", f"ld a,{r}", *w, f"ldh a,({h(TA)})"]
         if mode in ("abs", "abx", "aby") and hardware(arg):
             w = [f"call {HW_W[arg]}"] if arg in HW_W else [] if arg < 0x4000 else \
                 [f"ld hl,{h(arg)}"] + ([f"add hl,{'bc' if mode == 'abx' else 'de'}"] if mode != "abs" else []) + ["call wapu"]
