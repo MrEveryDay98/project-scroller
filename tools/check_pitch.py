@@ -8,7 +8,7 @@ def look(_):
     for r, t, lo in ((0x88, 0xA0, 1), (0x8C, 0xA8, 2)):
         if m[0xCA00 + t + 1]:
             per = m[0xCA04 + t] | m[0xCA05 + t] << 8; x = m[0xCA02 + t] | m[0xCA03 + t] << 8; out.append((lo, 1789773 / 16 / (per + 1), 131072 / (2048 - x)))
-    if m[0xCAB1]: per = m[0xCA92] | (m[0xCA93] & 7) << 8; x = m[0xCAB2] | m[0xCAB3] << 8; out.append((3, 1789773 / 32 / (per + 1), 65536 / (2048 - x)))
+    if m[0xCAB1] and (m[0xCAB2], m[0xCAB3]) != (255, 7): per = m[0xCA92] | (m[0xCA93] & 7) << 8; x = m[0xCAB2] | m[0xCAB3] << 8; out.append((3, 1789773 / 32 / (per + 1), 65536 / (2048 - x)))
     if m[0xCAB9]: out.append((4, 1, 1))
     rows.append(out)
 g.pb.hook_register(0, at["blanking"], look, None); sound = []

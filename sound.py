@@ -1,7 +1,14 @@
 """The NES's sound registers played on the Game Boy: the game's own sound program writes them, wapu keeps them at
 $CA88-$CA9F, and once in every update cold_sound sets the Game Boy's channels to match.
 
-Two pulse channels, the triangle (as a wave) and noise are translated here, the recorded sounds in samples.py."""
+Two pulse channels, the triangle (as a wave) and noise are translated here, the recorded sounds in samples.py.
+
+The game fades its notes by writing a lower volume every few updates. On the Game Boy a new volume is only heard when the
+tone starts again, which clicks. So a note starts with the Game Boy's own fade at the speed the notes before it had
+(snd_note), and snd_follow only starts it again when the two are more than a step apart. $CE40, $CE48 and $CE50, for the
+pulses and noise: +0 volume by now, +1 the fade's speed, +2 time in 16ths of its clock, +3 updates since the game's
+volume changed, +4 that volume, +5 speed for the next note. Volumes are those of the NES's mixer beside its triangle.
+Silence is volume 0 with the channel left on, and for the wave a pitch far too high to hear: both without a pop."""
 import samples
 LENGTH = [10, 254, 20, 2, 40, 4, 80, 6, 160, 8, 60, 10, 14, 12, 26, 14, 12, 16, 24, 18, 48, 20, 96, 22, 192, 24, 72, 26, 16, 28, 32, 30]
 NOISE = [4, 8, 16, 32, 64, 96, 128, 160, 202, 254, 380, 508, 762, 1016, 2034, 4068]
@@ -18,24 +25,30 @@ def polynomial(period):
     return best[1]
 
 
+def mixed(level):
+    """Volumes 0 to 15 of the NES as the Game Boy's, where 15 is as loud as the wave; the NES's triangle spans 0.246."""
+    return [0] + [max(1, round(level(v) / 0.246 * 15)) for v in range(1, 16)]
+
+
 def tables():
-    decay = [0xF0 | min(7, max(1, round((v + 1) * 64 / 240))) for v in range(16)]
+    decay = [0x90 | min(7, max(1, round((v + 1) * 64 / 240 * 15 / 9))) for v in range(16)]
     row = lambda name, v: f"{name}: db " + ",".join(map(str, v)) + "\n"
     wave = [n for n in range(16)] + [15 - n for n in range(16)]
     return (row("snd_lengths", [max(1, v // 2) for v in LENGTH]) + row("snd_decay", decay) + row("snd_noise", [polynomial(p) for p in NOISE])
+            + row("snd_pulses", mixed(lambda v: 95.88 / (8128 / v + 100))) + row("snd_noises", mixed(lambda v: 159.79 / (12241 / v + 100)))
             + row("snd_wave", [wave[i] << 4 | wave[i + 1] for i in range(0, 32, 2)]))
 
 
 def pulse(n):
     """Channel 1 or 2. State: +0 frames left, +1 volume last set, +2/+3 pitch last set, +4/+5 period, +6 slide, +7 volume
     register last seen; $CAC1-$CAC4 the periods last seen."""
-    r, t, bit = 0x84 + 4 * n, 0xA0 + 8 * (n - 1), n - 1; nr = {1: 0x11, 2: 0x16}[n]; p = f"p{n}_"
+    r, t, bit = 0x84 + 4 * n, 0xA0 + 8 * (n - 1), n - 1; nr = {1: 0x11, 2: 0x16}[n]; p = f"p{n}_"; base, base1 = f"$CE{0x38 + 8 * n:02X}", f"$CE{0x39 + 8 * n:02X}"
     a = lambda k: f"($CA{r + k:02X})"
     st = lambda k: f"($CA{t + k:02X})"
     return f"""
  ld a,($CA9D)
  bit {bit},a
- jp z,{p}mute
+ jr z,{p}mute
  ld a,($CAC0)
  bit {bit},a
  jr z,{p}old
@@ -60,7 +73,7 @@ def pulse(n):
  jr nz,{p}slide
  ld a,{st(0)}
  and a
- jp z,{p}mute
+ jr z,{p}mute
  dec a
  ld {st(0)},a
 {p}slide: ld a,{a(1)}
@@ -112,30 +125,9 @@ def pulse(n):
  pop af
  jr {p}step
 {p}kept: ld {st(6)},a
-{p}even: ld a,($CAC0)
- bit {bit},a
- jr nz,{p}work
- ld a,{st(7)}
- ld b,a
- ld a,{a(0)}
- cp b
- jr nz,{p}work
- ld a,($CA{0xC1 + 2 * bit:02X})
- ld b,a
- ld a,{st(4)}
- cp b
- jr nz,{p}work
- ld a,($CA{0xC2 + 2 * bit:02X})
- ld b,a
+{p}even: ld hl,{base}
+ call snd_step
  ld a,{st(5)}
- cp b
- jp z,{p}done
-{p}work: ld a,{a(0)}
- ld {st(7)},a
- ld a,{st(4)}
- ld ($CA{0xC1 + 2 * bit:02X}),a
- ld a,{st(5)}
- ld ($CA{0xC2 + 2 * bit:02X}),a
  cp 8
  jr nc,{p}mute
  ld h,a
@@ -145,51 +137,76 @@ def pulse(n):
  jr nz,{p}heard
  cp 8
  jr c,{p}mute
-{p}heard: call snd_pitch
- ld a,{a(0)}
- call snd_volume
- and a
- jr z,{p}mute
- ld b,a
- ld a,{a(0)}
- and $C0
- ldh ($FF{nr:02X}),a
- ld a,($CAC0)
- bit {bit},a
- jr nz,{p}start
- ld a,{st(1)}
- cp b
- jr nz,{p}start
- ld a,{st(2)}
- cp e
+{p}heard: ld a,($CA{0xC1 + 2 * bit:02X})
+ cp l
  jr nz,{p}tune
- ld a,{st(3)}
- cp d
- jr z,{p}done
-{p}tune: ld a,e
- ld {st(2)},a
- ldh ($FF{nr + 2:02X}),a
- ld a,d
- ld {st(3)},a
- ldh ($FF{nr + 3:02X}),a
- jr {p}done
-{p}start: ld a,b
- ld {st(1)},a
- ldh ($FF{nr + 1:02X}),a
+ ld a,($CA{0xC2 + 2 * bit:02X})
+ cp h
+ jr z,{p}tuned
+{p}tune: ld a,l
+ ld ($CA{0xC1 + 2 * bit:02X}),a
+ ld a,h
+ ld ($CA{0xC2 + 2 * bit:02X}),a
+ call snd_pitch
  ld a,e
  ld {st(2)},a
  ldh ($FF{nr + 2:02X}),a
  ld a,d
  ld {st(3)},a
+ ldh ($FF{nr + 3:02X}),a
+{p}tuned: ld a,{a(0)}
+ and $C0
+ ldh ($FF{nr:02X}),a
+ ld a,{a(0)}
+ bit 4,a
+ jr z,{p}fades
+ and 15
+ ld hl,snd_pulses
+ call snd_look
+ jr z,{p}mute
+ ld c,a
+ ld a,($CAC0)
+ bit {bit},a
+ ld a,c
+ ld hl,{base}
+ jr nz,{p}note
+ call snd_follow
+ jr nc,{p}done
+ jr {p}start
+{p}note: call snd_note
+ jr {p}start
+{p}fades: ld c,a
+ ld a,($CAC0)
+ bit {bit},a
+ jr nz,{p}fresh
+ ld a,{st(7)}
+ cp c
+ jr z,{p}done
+{p}fresh: ld a,c
+ call snd_volume
+ ld b,a
+{p}start: ld a,1
+ ld {st(1)},a
+ ld a,b
+ ldh ($FF{nr + 1:02X}),a
+ ld a,{st(3)}
  or $80
  ldh ($FF{nr + 3:02X}),a
  jr {p}done
-{p}mute: ld a,$FF
- ld ($CA{0xC2 + 2 * bit:02X}),a
+{p}mute: ld a,{st(1)}
+ and a
+ jr z,{p}done
  xor a
  ld {st(1)},a
+ ld ({base}),a
+ ld ({base1}),a
+ ld a,$08
  ldh ($FF{nr + 1:02X}),a
-{p}done:
+ ld a,{st(3)}
+ or $80
+ ldh ($FF{nr + 3:02X}),a
+{p}done: ld a,{a(0)}
+ ld {st(7)},a
 """
 
 
@@ -250,7 +267,9 @@ tri_tune: ld a,e
  ld ($CAB3),a
  ldh ($FF1E),a
  jr tri_done
-tri_start: ld a,1
+tri_start: call tri_begin
+ jr tri_done
+tri_begin: ld a,1
  ld ($CAB1),a
  ld a,($CAC6)
  and a
@@ -266,10 +285,17 @@ tri_start: ld a,1
  ld ($CAB3),a
  or $80
  ldh ($FF1E),a
- jr tri_done
-tri_mute: xor a
- ld ($CAB1),a
- ldh ($FF1C),a
+ ret
+tri_mute: ld de,$07FF
+ ld a,($CAB1)
+ and a
+ jr z,tri_start
+ ld a,($CAB3)
+ cp d
+ jr nz,tri_tune
+ ld a,($CAB2)
+ cp e
+ jr nz,tri_tune
 tri_done:
  ld a,($CA9D)
  bit 3,a
@@ -288,41 +314,68 @@ noi_old: ld a,($CA94)
  jr z,noi_mute
  dec a
  ld ($CAB8),a
-noi_on: ld a,($CA94)
- call snd_volume
- and a
- jr z,noi_mute
- ld b,a
+noi_on: ld hl,$CE50
+ call snd_step
  ld a,($CA96)
  and 15
  ld hl,snd_noise
- add a,l
- ld l,a
- jr nc,noi_same
- inc h
-noi_same: ld c,(hl)
+ call snd_look
+ ld c,a
  ld a,($CA96)
  bit 7,a
  jr z,noi_long
  set 3,c
 noi_long: ld a,c
  ldh ($FF22),a
+ ld a,($CA94)
+ bit 4,a
+ jr z,noi_fades
+ and 15
+ ld hl,snd_noises
+ call snd_look
+ jr z,noi_mute
+ ld c,a
  ld a,($CAC0)
  bit 3,a
- jr nz,noi_start
- ld a,($CAB9)
- cp b
+ ld a,c
+ ld hl,$CE50
+ jr nz,noi_note
+ call snd_follow
+ jr nc,noi_done
+ jr noi_start
+noi_note: call snd_note
+ jr noi_start
+noi_fades: ld c,a
+ ld a,($CAC0)
+ bit 3,a
+ jr nz,noi_fresh
+ ld a,($CABA)
+ cp c
  jr z,noi_done
-noi_start: ld a,b
+noi_fresh: ld a,c
+ call snd_volume
+ ld b,a
+noi_start: ld a,1
  ld ($CAB9),a
+ ld a,b
  ldh ($FF21),a
  ld a,$80
  ldh ($FF23),a
  jr noi_done
-noi_mute: xor a
+noi_mute: ld a,($CAB9)
+ and a
+ jr z,noi_done
+ xor a
  ld ($CAB9),a
+ ld ($CE50),a
+ ld ($CE51),a
+ ld a,$08
  ldh ($FF21),a
-noi_done: xor a
+ ld a,$80
+ ldh ($FF23),a
+noi_done: ld a,($CA94)
+ ld ($CABA),a
+ xor a
  ld ($CAC0),a
 """ + samples.CONTROL + """
 snd_length: rrca
@@ -336,12 +389,123 @@ snd_length: rrca
  inc h
 sl1: ld a,(hl)
  ret
-snd_volume: bit 4,a
- jr z,sv_decay
- and 15
- swap a
+snd_look: add a,l
+ ld l,a
+ jr nc,lk_1
+ inc h
+lk_1: ld a,(hl)
+ and a
  ret
-sv_decay: and 15
+snd_step: inc hl
+ ld a,(hl+)
+ and a
+ jr z,sp_still
+ swap a
+ ld b,a
+ ld a,(hl)
+ add a,17
+ ld (hl),a
+ sub b
+ jr c,sp_still
+ ld (hl),a
+ dec hl
+ dec hl
+ ld a,(hl)
+ and a
+ jr z,sp_zero
+ dec (hl)
+sp_zero: inc hl
+ inc hl
+sp_still: inc hl
+ inc (hl)
+ ret nz
+ dec (hl)
+ ret
+snd_note: ld (hl+),a
+ swap a
+ ld b,a
+ swap a
+ push af
+ push hl
+ ld de,4
+ add hl,de
+ ld a,(hl)
+ pop hl
+ ld (hl+),a
+ or b
+ ld b,a
+ xor a
+ ld (hl+),a
+ ld (hl+),a
+ pop af
+ ld (hl),a
+ ret
+snd_follow: ld c,a
+ ld d,h
+ ld e,l
+ inc hl
+ inc hl
+ inc hl
+ ld b,(hl)
+ inc hl
+ cp (hl)
+ jr z,sf_same
+ ld a,(hl)
+ ld (hl),c
+ dec hl
+ ld (hl),0
+ inc hl
+ inc hl
+ sub c
+ dec a
+ jr nz,sf_judge
+ ld a,b
+ cp 10
+ jr c,sf_quick
+ xor a
+sf_quick: cp 8
+ jr c,sf_speed
+ ld a,7
+sf_speed: ld (hl),a
+sf_judge: ld h,d
+ ld l,e
+ ld a,(hl+)
+ sub c
+ jr z,sf_fine
+ ld b,a
+ ld a,(hl-)
+ and a
+ jr z,sf_again
+ ld a,b
+ inc a
+ cp 3
+ jr c,sf_fine
+sf_again: ld a,c
+ call snd_note
+ scf
+ ret
+sf_same: ld h,d
+ ld l,e
+ ld a,(hl+)
+ sub c
+ jr z,sf_fine
+ inc a
+ cp 3
+ jr nc,sf_hold
+sf_fine: and a
+ ret
+sf_hold: ld h,d
+ ld l,e
+ push hl
+ ld de,5
+ add hl,de
+ ld (hl),0
+ pop hl
+ ld a,c
+ call snd_note
+ scf
+ ret
+snd_volume: and 15
  ld hl,snd_decay
  add a,l
  ld l,a
@@ -389,6 +553,10 @@ snd_start: ld a,$80
  ldh ($FF25),a
  xor a
  ldh ($FF10),a
+ ld a,$08
+ ldh ($FF12),a
+ ldh ($FF17),a
+ ldh ($FF21),a
  ldh ($FF1A),a
 snd_triangle: xor a
  ldh ($FF1A),a
