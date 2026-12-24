@@ -16,7 +16,7 @@ FIXED = {
 }
 
 
-def assemble(source, org, names=()):
+def assemble(source, org, names=(), places=None):
     """Assemble to bytes; returns (code, labels). `names` gives known addresses."""
     lines = []
     for line in source.splitlines():
@@ -35,6 +35,7 @@ def assemble(source, org, names=()):
                     raise ValueError(f"label {label} is defined twice")
                 labels[label] = org + len(out)
             else:
+                if final and places is not None: places.append((text, org + len(out)))
                 out += _encode(text, org + len(out), labels, final)
     return bytes(out), labels
 
@@ -111,3 +112,21 @@ def _encode(text, at, labels, final):
         to, frm = args
         return bytes([0xF0, byte(frm[1:-1])]) if to == "a" else bytes([0xE0, byte(to[1:-1])])
     raise ValueError(f"cannot assemble: {text}")
+
+
+def shorten(source, org, names):
+    """Use the short jump wherever the target is near; shortening only brings targets nearer."""
+    places = []; _, labels = assemble(source, org, names, places)
+    near = set()
+    for text, at in places:
+        if text.startswith("jp ") and "hl" not in text:
+            to = labels.get(text.split(",")[-1].split()[-1])
+            if to is not None and abs(to - at) < 120 and (text.count(",") == 0 or text[3:].split(",")[0] in CC): near.add(at)
+    out, n = [], 0
+    for line in source.splitlines():
+        bare = re.sub(r"^(\w+:\s*)+", "", line.split(";")[0].strip())
+        if bare:
+            if places[n][1] in near and places[n][0].startswith("jp "): line = re.sub(r"\bjp\b", "jr", line, count=1)
+            n += 1
+        out.append(line)
+    return "\n".join(out)

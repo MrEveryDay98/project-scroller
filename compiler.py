@@ -2,7 +2,7 @@
 from collections import defaultdict
 from asm import assemble
 from discover import DISPATCH, SWAP, SWAP_SAVED, SWAP_ZERO, RAM_AT, RAM_LEN, HOPS
-from translate import translate, operand, address, nz, h, place, FC, FZ, FN, FV, TA
+from translate import translate, operand, address, nz, quick, h, place, FC, FZ, FN, FV, TA
 
 SETCHR, SETCTRL = 0xFFB1, 0xFF9D
 PADS = 0xD367
@@ -163,7 +163,6 @@ class Emitter:
                 return [f"ld hl,{self.table(arg)}"] + add + ["ld l,(hl)"]
         if mode == "iny":
             return [f"ldh ({h(TA)}),a", f"ld a,({h(0xC000 + arg)})", "ld l,a", f"ld a,({h(0xC000 + (arg + 1 & 255))})", "call rdiny"]
-        if mode == "inx": raise ValueError("(zp,X) is not used by this game")
         return operand(mode, arg)
 
     def load(self, r, mode, arg):
@@ -205,6 +204,8 @@ class Emitter:
                 return out + nz(after[n + 2]) + self.jump(self.branch(br[0], {"C": ([], "c" if add else "nc")}), br, x), 3
             return out + nz(live) + self.carry(live, not add), 2
         if nm2 not in CC: return None
+        if name in ("ADC", "SBC") and CC[nm2][0] == "C" and not live & set("CV"):
+            return self.withcarry(name, mode, arg) + nz(live) + self.jump(self.branch(nm2, {"C": ([], "c" if name == "ADC" else "nc")}), j, x), 2
         f = CC[nm2][0]; r = {"X": "c", "Y": "e"}.get(name[2:3], "a")
         done = lambda out, flags: (out + self.jump(self.branch(nm2, flags), j, x), 2)
         if name in ("CMP", "CPX", "CPY") and f in "CZ" and not live & set("NZC"):
@@ -226,12 +227,17 @@ class Emitter:
             f1 = ["call r2002split"] if arg == 0x2002 and f == "V" else self.fetch(mode, arg)
             return done(f1, {"N": (["bit 7,l"], "nz"), "V": (["bit 6,l"], "nz")})
         if name in ("ASL", "LSR") and mode == "acc" and f == "C" and "C" not in live:
-            return done([("sla" if name == "ASL" else "srl") + " a"] + nz(live), {"C": ([], "c")})
+            return done(["add a,a" if name == "ASL" else "srl a"] + nz(live), {"C": ([], "c")})
         return None
 
-    def carry(self, live, invert):
-        if "C" not in live: return []
-        return [f"ldh ({h(TA)}),a"] + (["ccf"] if invert else []) + ["ld a,0", "rla", f"ldh ({h(FC)}),a", f"ldh a,({h(TA)})"]
+    def carry(self, live, invert): return quick(live, invert)
+
+    def withcarry(self, name, mode, arg):
+        """Add or subtract with the stored carry; leaves the processor's own carry (a borrow after SBC)."""
+        f = [f"ld l,${arg:02X}"] if mode == "imm" else self.fetch(mode, arg)
+        ready = ["ld h,a", f"ldh a,({h(FC)})"] + (["xor 1"] if name == "SBC" else []) + ["rra", "ld a,h"]
+        op = "adc a," if name == "ADC" else "sbc a,"
+        return ready + [f"{op}${arg:02X}"] if mode == "imm" else f + ready + [op + "l"]
 
     def goal(self, t, x, site):
         """Name to jump or call to for a 6502 address."""
@@ -272,6 +278,7 @@ class Emitter:
         if name == "PLA" and (b, a) in self.drops:             # two in a row throw a return address away
             if self.code.ins.get((b, a + 1), "?")[0] == "PLA": return ["call dropframe"]
             if self.code.ins.get((b, a - 1), "?")[0] == "PLA": return []
+        if name in ("ADC", "SBC") and "V" not in live: return self.withcarry(name, mode, arg) + nz(live) + self.carry(live, name == "SBC")
         if name == "PHP":
             return [f"ldh ({h(TA)}),a", f"ldh a,({h(FC)})", "ld h,a", f"ldh a,({h(FZ)})", "ld l,a", "push hl", f"ldh a,({h(TA)})"]
         if name == "PLP": return [f"ldh ({h(TA)}),a", "pop hl", "ld a,h", f"ldh ({h(FC)}),a", "ld a,l", f"ldh ({h(FZ)}),a", f"ldh a,({h(TA)})"]

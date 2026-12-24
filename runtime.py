@@ -4,7 +4,8 @@ High memory: $80-$83 6502 flags, $84 scratch (TA), $85 NES bank, $86 bank in sig
 $8C NMI allowed, $8D NMI running, $8E $2001, $8F $2000, $90/$91 scroll, $92 write toggle, $93/$94 video address,
 $95 read buffer, $96 palette changed, $97/$98 split asked for / in use, $99/$9A Game Boy scroll, $9B/$9C camera,
 $9D first column on the map, $9E buttons, $9F poll toggle, $A0 graphics bank, $A1 blank, $A2 mirroring, $A3 column to
-copy, $A4 place in the status bar, $A5 colours ready. Work memory: $C800 sprites, $CA00 NES palette, $CA20 its colours, bank 2 at $D000
+copy, $A4 place in the status bar, $A5 colours ready, $A6 scratch, $A7 end of the sprites in use, $A8 a frame passed
+during an update, so the next one starts at once. Work memory: $C800 sprites, $CA00 NES palette, $CA20 its colours, bank 2 at $D000
 the two NES screens."""
 
 SOURCE = """
@@ -242,7 +243,15 @@ rdraw: di
  ei
  ldh a,($88)
  ret
-rdiny: cp $80
+rdiny: cp 8
+ jr nc,rdiny_far
+ or $C0
+ ld h,a
+ add hl,de
+ ld l,(hl)
+ ldh a,($84)
+ ret
+rdiny_far: cp $80
  jr c,rdiny_ram
  cp $C0
  jr nc,rdiny_top
@@ -498,14 +507,20 @@ w2007: push af
  jr z,w2007_pal
  cp $20
  jr c,w2007_done
- call ntplace
- ldh a,($94)
+ ld h,a
+ ldh a,($A2)
+ cp 3
+ jr z,w2007_h
+ ld a,h
+ and 7
+ or $D0
+ ld h,a
+w2007_to: ldh a,($94)
  ld l,a
  pop af
  push af
  ld (hl),a
  push bc
- push de
  ld c,a
  ld a,h
  and 3
@@ -514,16 +529,14 @@ w2007: push af
  ld a,l
  cp $C0
  jr nc,w2007_attr
-w2007_tile: ld a,l
+w2007_tile: ldh a,($9D)
+ ld b,a
+ ld a,l
  and 31
  bit 2,h
  jr z,wt1
  or 32
-wt1: ld b,a
- ldh a,($9D)
- ld e,a
- ld a,b
- sub e
+wt1: sub b
  and 63
  cp 32
  jr nc,w2007_out
@@ -537,13 +550,34 @@ wt_wait: ldh a,($41)
  jr nz,wt_wait
  ld (hl),c
  ei
- jr w2007_out
-w2007_attr: call attr_block
-w2007_out: pop de
- pop bc
-w2007_done: call advance
+w2007_out: pop bc
+w2007_done: ldh a,($8F)
+ bit 2,a
+ jr nz,w2007_down
+ ldh a,($94)
+ inc a
+ ldh ($94),a
+ jr nz,w2007_end
+ ldh a,($93)
+ inc a
+ ldh ($93),a
+w2007_end: pop af
+ ret
+w2007_down: ldh a,($94)
+ add a,32
+ ldh ($94),a
+ jr nc,w2007_end
+ ldh a,($93)
+ inc a
+ ldh ($93),a
  pop af
  ret
+w2007_h: call ntplace
+ jr w2007_to
+w2007_attr: push de
+ call attr_block
+ pop de
+ jr w2007_out
 w2007_pal: ldh a,($94)
  and 31
  ld l,a
@@ -656,9 +690,10 @@ attr_bits: push hl
 
 copycol: ld b,a
  and 31
+ ld c,a
+ or $80
  ld l,a
  ld h,$98
- ld e,a
  ld a,b
  and 32
  rrca
@@ -666,71 +701,84 @@ copycol: ld b,a
  rrca
  or $D0
  ld d,a
- push de
- push hl
- ld c,30
-cc_tile: ld a,(de)
+cc1: ld e,l
+ ld a,(de)
  ld b,a
-cc_wait: ldh a,($41)
+cc2: ldh a,($41)
  and 2
- jr nz,cc_wait
+ jr nz,cc2
  ld (hl),b
- push bc
- ld bc,32
- add hl,bc
- ld a,e
- add a,c
- ld e,a
- jr nc,cc_same
+ ld a,l
+ add a,32
+ ld l,a
+ jr nc,cc1
+ inc h
  inc d
-cc_same: pop bc
- dec c
- jr nz,cc_tile
+ ld a,h
+ cp $9B
+ jr nz,cc1
+cc3: ld e,l
+ ld a,(de)
+ ld b,a
+cc4: ldh a,($41)
+ and 2
+ jr nz,cc4
+ ld (hl),b
+ ld a,l
+ add a,32
+ ld l,a
+ cp $C0
+ jr c,cc3
  ld a,1
  ldh ($4F),a
- pop hl
- pop de
- ld a,d
- or 3
- ld d,a
- ld a,e
- ld c,a
+ ld a,c
+ or $80
+ ld l,a
+ ld h,$98
+ ld a,c
  rrca
  rrca
  and 7
- or $C0
+ or $C8
  ld e,a
- ld b,8
-cc_attr: push bc
+ ld a,c
+ and 2
+ ldh ($A6),a
+ ldh a,($8F)
+ and $10
+ rrca
+ ld c,a
+cc5: ldh a,($A6)
+ and a
  ld a,(de)
- bit 1,c
- jr z,cc_left
+ jr z,cc6
  rrca
  rrca
-cc_left: ld b,a
+cc6: ld b,a
+ push de
  and 3
- call attr_bits
+ or c
+ ld d,a
  call cc_two
  ld a,b
  swap a
  and 3
- call attr_bits
+ or c
+ ld d,a
  call cc_two
+ pop de
  ld a,e
  add a,8
  ld e,a
- pop bc
- dec b
- jr nz,cc_attr
+ jr nc,cc5
  xor a
  ldh ($4F),a
  ret
-cc_two: ld c,a
- call cc_one
+cc_two: call cc_one
 cc_one: ldh a,($41)
  and 2
  jr nz,cc_one
- ld (hl),c
+ ld (hl),d
  ld a,l
  add a,32
  ld l,a
@@ -773,7 +821,10 @@ vb_scrolled: ldh a,($A5)
  call vb_palette
  ld c,$6A
  call vb_palette
-vb_nopal: ldh a,($4F)
+vb_nopal: ld a,2
+ ldh ($FF),a
+ ei
+ ldh a,($4F)
  push af
  xor a
  ldh ($4F),a
@@ -807,18 +858,25 @@ vb_shown:
  call z,convert
  ldh a,($8D)
  and a
- jr nz,vb_end
- ldh a,($8C)
+ jr z,vb_update
+ ld a,1
+ ldh ($A8),a
+ jr vb_end
+vb_update: ldh a,($8C)
  bit 7,a
  jr z,vb_end
  ld a,1
  ldh ($8D),a
  ld hl,$FF80
- ld b,5
  call push_state
+vb_again: xor a
+ ldh ($A8),a
  ld a,($CAF8)
  inc a
  ld ($CAF8),a
+ di
+ ld a,3
+ ldh ($FF),a
  ld bc,0
  ld de,0
  xor a
@@ -826,10 +884,19 @@ vb_shown:
  call ENTRY_NMI
  call frame_end
  di
- call pop_state
+ ldh a,($A8)
+ and a
+ jr z,vb_done
+ ldh a,($8C)
+ bit 7,a
+ jr nz,vb_again
+vb_done: call pop_state
  xor a
  ldh ($8D),a
-vb_end: pop hl
+vb_end: di
+ ld a,3
+ ldh ($FF),a
+ pop hl
  pop de
  pop bc
  pop af
@@ -923,7 +990,7 @@ hud_cells: ldh a,($98)
  ld hl,hud_table
  add hl,bc
  add hl,bc
- ld b,10
+ ld b,5
 hc1: push bc
  ld a,(hl+)
  ld e,a
@@ -977,7 +1044,7 @@ hc5: ldh a,($41)
  dec b
  jr nz,hc1
  ldh a,($A4)
- add a,10
+ add a,5
  cp 40
  jr c,hc6
  xor a
@@ -1069,8 +1136,27 @@ sp1: ld a,(hl)
  ld b,a
  ldh a,($98)
  and a
- jr nz,sp_skip
  ld a,b
+ jr z,sp2
+ cp 15
+ jr c,sp_skip
+ inc a
+ ld (de),a
+ inc l
+ inc l
+ inc l
+ ld b,16
+ ld a,l
+ cp $FB
+ jr nz,sp_bar
+ ld b,8
+sp_bar:
+ ld a,(hl)
+ cp 96
+ jr nc,sp_off
+ sub b
+ jr c,sp_off
+ jr sp_put
 sp2:
  add a,17
  ld b,a
@@ -1143,35 +1229,46 @@ sp_skip: ld a,l
  ld l,a
  dec c
  jr nz,sp1
-sp_rest: ld a,e
+sp_rest: ldh a,($A7)
+ ld b,a
+ ld a,e
+ ldh ($A7),a
  cp 160
- jr nc,sp_done
+ jr nc,sp_over
+sp_clear:
  xor a
  ld (de),a
  inc e
  inc e
  inc e
  inc e
- jr sp_rest
-sp_done: ret
+ ld a,e
+ cp b
+ jr c,sp_clear
+ jr sp_over
+sp_done: ld a,e
+ ldh ($A7),a
+sp_over: ret
 refresh: ldh a,($4F)
  push af
  xor a
  ldh ($4F),a
  dec a
  ldh ($A3),a
+ ld a,2
+ ldh ($FF),a
  ld b,32
 rf1: push bc
  ldh a,($9D)
  add a,b
  dec a
  and 63
- di
  call copycol
- ei
  pop bc
  dec b
  jr nz,rf1
+ ld a,3
+ ldh ($FF),a
  pop af
  ldh ($4F),a
  ret

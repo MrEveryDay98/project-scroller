@@ -1,7 +1,7 @@
 """Put translated code, tables, graphics and the runtime together as a Game Boy Color ROM."""
 import re
 from collections import defaultdict
-from asm import assemble
+from asm import assemble, shorten
 from discover import find, RAM_FROM
 from compiler import blocks, liveness, stack, groups, Emitter, label
 from nescolors import words as colours
@@ -60,7 +60,7 @@ def build(nes):
         t, wanted, disp = text(g)
         size = len(assemble(t, 0x4000, dummy(t))[0]) + sum(3 * len(d[2]) for d in disp)
         parts.append((g, size, wanted, sum(len(callers[k]) for k in g) + (1000 if any(k[1] in HOT for k in g) else 0)))
-    rt = runtime.SOURCE + HELPERS
+    rt = re.sub(r"\bjr\b", "jp", runtime.SOURCE + HELPERS)       # shorten() makes the near ones short again
     hud = "hud_table: " + "\n".join(f"db {x},{n}" for x, n in runtime.hud_table())
     col = colours(range(64)); hud += "\ncolours: " + "\n".join("db " + ",".join(str(v) for v in col[i:i + 16]) for i in range(0, 128, 16))
     rt_size = len(assemble(rt + hud, 0x150, dummy(rt + hud))[0])
@@ -128,6 +128,9 @@ def build(nes):
     for b in [zero] + banks: compose(b)                                    # learns which banks each address needs
     made = {b.number: compose(b) for b in [zero] + banks}
     for b in B: names["B_" + label(b)] = max(1, where[b])
+    for b in [zero] + banks:
+        t, win, wanted = made[b.number]; own = set(re.findall(r"^(\w+):", t, re.M))
+        made[b.number] = shorten(t, b.start, {n: 0x4000 for n in re.findall(r"[A-Za-z_]\w*", t) if n not in own}), win, wanted
     # sizes do not depend on addresses, so one round finds every address and the next writes the code
     sizes = {}
     for round_ in (0, 1):

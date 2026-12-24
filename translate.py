@@ -68,6 +68,11 @@ def carry(live, invert=False):
     return (["ccf"] if invert else []) + ["ld a,0", "rla", f"ldh ({h(FC)}),a"]
 
 
+def quick(live, invert=False):
+    """Store the processor's carry; keeps a, destroys h."""
+    return ["ld h,a"] + carry(live, invert) + ["ld a,h"] if "C" in live else []
+
+
 def operand(mode, arg):
     return [f"ld l,${arg:02X}"] if mode == "imm" else address(mode, arg) + ["ld l,(hl)"]
 
@@ -102,10 +107,12 @@ def translate(name, mode, arg=None, live="NZCV", target=None):
         return out + back + nz(live)
     if name in ("ASL", "LSR", "ROL", "ROR"):
         op = {"ASL": "sla", "LSR": "srl", "ROL": "rl", "ROR": "rr"}[name]
+        if mode == "acc" and name[0] != "R":
+            return ["add a,a" if name == "ASL" else "srl a"] + nz(live) + quick(live)
         out = [] if mode == "acc" else address(mode, arg)
         out += keep
         if name[0] == "R": out += [f"ldh a,({h(FC)})", "rra"]
-        if mode == "acc": return out + back + [f"{op} a"] + nz(live) + keep + carry(live) + back
+        if mode == "acc": return out + back + [f"{op} a"] + nz(live) + quick(live)
         return out + ["ld a,(hl)", f"{op} a", "ld (hl),a"] + nz(live) + carry(live) + back
     if name in ("INC", "DEC"):
         out = address(mode, arg) + [f"{name.lower()} (hl)"]
