@@ -24,6 +24,10 @@ class Bank:
     def __init__(self, number, start, limit): self.number, self.start, self.limit = number, start, limit; self.blocks, self.wanted, self.size = [], set(), 0
 
 
+# the console compares this part of every cartridge's header with its own copy before it starts the game
+LOGO = bytes.fromhex("CEED6666CC0D000B03730083000C000D0008111F8889000EDCCC6EE6DDDDD999BBBB67636E0EECCCDDDC999FBBB9333E")
+
+
 def window(code, k):
     """The table at a fixed address. All 256 bytes an index can reach: some tables run on into code."""
     b, a = k
@@ -270,7 +274,7 @@ def build(nes, folder=None):
     put(patch, 0x1000, index + few)
     jp = lambda n: b"\xC3" + names[n].to_bytes(2, "little")
     rom[0x38:0x3B] = jp("crash"); rom[0x40:0x43] = jp("vblank"); rom[0x48:0x4B] = jp("stat"); rom[0x50:0x53] = jp("timer")
-    rom[0x100:0x104] = b"\x00" + jp("start"); rom[0x104:0x150] = bytes(0x4C)
+    rom[0x100:0x104] = b"\x00" + jp("start"); rom[0x104:0x150] = LOGO + bytes(0x4C - 48)
     rom[0x134:0x13C] = b"SCROLLER"; rom[0x143], rom[0x147], rom[0x148], rom[0x149] = 0xC0, 0x1B, 6, 2
     x = 0
     for v in rom[0x134:0x14D]: x = (x - v - 1) & 255

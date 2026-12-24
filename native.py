@@ -633,11 +633,26 @@ M_fill: ld (hl+),a
 M_slow: ld a,h
 SLOW""")
 
-# the game's sound program: it runs once for every screen shown, also when loading goes through its updates faster
+# the game's sound program: it runs once for every screen shown, also when loading goes through its updates
+# faster, and whenever the game asks for a sound: it forgets the orders afterwards, and so does the game
 native(0xC1C1, "LDA:imm JSR:abs", """
  ldh a,($FFC2)
  and a
- jp nz,swapzero
+ jp z,M_play
+ ld hl,$C0E9
+ ld a,(hl+)
+ inc l
+ or (hl)
+ inc l
+ or (hl)
+ inc l
+ or (hl)
+ inc l
+ or (hl)
+ inc l
+ or (hl)
+ jp z,swapzero
+M_play:
 SLOW""")
 
 # a block of bytes from the cartridge to the game's memory

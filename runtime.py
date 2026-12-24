@@ -1631,7 +1631,10 @@ vb_palette: ld a,$80
  ldh (c),a
  inc c
  ld b,32
-vp1: ld a,(hl+)
+vp1: ldh a,($41)
+ and 2
+ jr nz,vp1
+ ld a,(hl+)
  ldh (c),a
  dec b
  jr nz,vp1
@@ -2288,6 +2291,7 @@ ro7: dec e
  jr nz,ro6
  jr ro_done
 ro_black: xor a
+ ldh ($AF),a
  ldh ($AD),a
  dec a
  ldh ($AE),a
