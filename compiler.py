@@ -1,0 +1,319 @@
+"""Turn the code that discover.py found into banks of Game Boy code."""
+from collections import defaultdict
+from asm import assemble
+from discover import DISPATCH, SWAP, SWAP_SAVED, SWAP_ZERO, RAM_AT, RAM_LEN, HOPS
+from translate import translate, operand, address, nz, h, place, FC, FZ, FN, FV, TA
+
+SETCHR, SETCTRL = 0xFFB1, 0xFF9D
+NATIVE = {SWAP: "swapprg", SWAP_SAVED: "swapsaved", SWAP_ZERO: "swapzero", SETCHR: "swapchr", SETCTRL: "setctrl"}
+CC = {"BCC": ("C", 0), "BCS": ("C", 1), "BNE": ("Z", 0), "BEQ": ("Z", 1), "BPL": ("N", 0), "BMI": ("N", 1), "BVC": ("V", 0), "BVS": ("V", 1)}
+DEF = {**{n: "NZ" for n in "LDA LDX LDY TAX TAY TXA TYA INX INY DEX DEY AND ORA EOR INC DEC PLA".split()},
+       **{n: "NZC" for n in "CMP CPX CPY ASL LSR ROL ROR PLP".split()}, "ADC": "NZCV", "SBC": "NZCV", "BIT": "NZV",
+       "CLC": "C", "SEC": "C", "CLV": "V"}
+USE = {**{n: f for n, (f, _) in CC.items()}, "ADC": "C", "SBC": "C", "ROL": "C", "ROR": "C", "PHP": "CZ"}
+CAPACITY = 0x3F80
+
+
+def label(k): return f"L{k[0]}_{k[1]:04X}"
+
+
+class Block:
+    def __init__(self, key): self.key, self.ins, self.jumps, self.calls, self.ret = key, [], [], [], False
+
+
+def blocks(code):
+    """Straight runs of instructions; jumps = where control goes next, calls = JSR targets."""
+    out = {}; every = tuple(sorted(code.vectors))
+    for key in sorted(k for k in code.leaders if k in code.ins):
+        b, a = key; B = out[key] = Block(key)
+
+        def to(t, site):
+            if t is None: return []
+            if t >= 0xC000 or t < 0x8000: return [(7, t)]
+            return [(b, t)] if b != 7 else [(k, t) for k in sorted(code.far[7, site])]
+        while True:
+            name, mode, arg, n = i = code.ins[b, a]; B.ins.append((a, i)); nxt = (b, a + n)
+            if (b, a) in code.hops:
+                t = code.hops[b, a]
+                if name == "JMP": B.jumps = [t]; break
+                B.calls = [t]; B.jumps = [nxt]; break
+            if name == "JSR":
+                if arg in DISPATCH: B.jumps = [t for x in code.tables[b, a] for t in to(x, a)]; break
+                if (b, a) in code.moves: B.jumps = [(code.moves[b, a], a + n)]; break
+                B.calls = [] if arg in NATIVE else to(arg, a); B.jumps = [nxt]; break
+            if name == "JMP":
+                if mode == "ind": B.jumps = list(every)
+                elif arg in NATIVE: B.ret = True
+                else: B.jumps = to(arg, a)
+                break
+            if name in ("RTS", "RTI", "BRK"): B.ret = name != "BRK"; break
+            if mode == "rel": B.jumps = [nxt] + to(arg, a); break
+            if nxt not in code.ins: break
+            if nxt in code.leaders: B.jumps = [nxt]; break
+            a += n
+    for B in out.values():
+        B.jumps = [j for j in B.jumps if j in out]; B.calls = [j for j in B.calls if j in out]
+    return out
+
+
+def step(name, live):
+    return (live - set(DEF.get(name, ""))) | set(USE.get(name, ""))
+
+
+def liveness(B):
+    """Which 6502 flags are still wanted at the start of each block."""
+    into, back = {k: frozenset() for k in B}, defaultdict(set)
+    for k, x in B.items():
+        for j in x.jumps + x.calls: back[j].add(k)
+    returns = frozenset(); again = True
+    while again:
+        again = False; work = set(B)
+        while work:
+            k = work.pop(); x = B[k]
+            live = set(returns) if x.ret else set()
+            for j in x.jumps + x.calls: live |= into[j]
+            for _, i in reversed(x.ins): live = step(i[0], live)
+            if frozenset(live) != into[k]: into[k] = frozenset(live); work |= back[k]
+        r = frozenset(f for x in B.values() if x.ins[-1][1][0] == "JSR" and x.jumps for j in x.jumps for f in into[j])
+        if r != returns: returns = r; again = True
+    return into, returns
+
+
+HW_R = {0x2002: "r2002", 0x2007: "r2007", 0x4015: "r4015", 0x4016: "r4016", 0x4017: "r4017"}
+HW_W = {0x2000: "w2000", 0x2001: "w2001", 0x2005: "w2005", 0x2006: "w2006", 0x2007: "w2007", 0x4014: "w4014", 0x4016: "w4016"}
+
+
+def hardware(a): return a is not None and (0x2000 <= a < 0x4020)
+
+
+class Emitter:
+    """Writes the code of one block; wanted = tables copied into the bank, {(NES bank, first address)}."""
+    def __init__(self, code, B, into, returns):
+        self.code, self.B, self.into, self.returns = code, B, into, returns
+        self.junk = []                                        # guessed paths that turned out not to be code
+
+    def out_live(self, x):
+        live = set(self.returns) if x.ret else set()
+        for j in x.jumps + x.calls: live |= self.into[j]
+        return live
+
+    def block(self, key, following):
+        try: return self.whole(key, following)
+        except ValueError as e:
+            if any((key[0], a) in self.code.sure for a, _ in self.B[key].ins): raise
+            self.junk.append((key, str(e))); return [label(key) + ":", "jp crash"]
+
+    def whole(self, key, following):
+        x = self.B[key]; b = key[0]; after = [None] * len(x.ins); live = self.out_live(x)
+        for n in range(len(x.ins) - 1, -1, -1): after[n] = set(live); live = step(x.ins[n][1][0], live)
+        out, n, self.b = [label(key) + ":"], 0, b
+        while n < len(x.ins):
+            a, i = x.ins[n]
+            used = self.pair(x, n, after) if n + 1 < len(x.ins) else None
+            if used:
+                out += used[0]; n += used[1]; continue
+            out += self.one(x, a, i, after[n]); n += 1
+        save, load = f"ldh ({h(TA)}),a", f"ldh a,({h(TA)})"
+        out = [o for n, o in enumerate(out) if not (n and o == load and out[n - 1] == save)]
+        last = x.ins[-1][1]
+        if last[0] in ("RTS", "RTI", "JMP", "BRK") or last[0] == "JSR" and (last[2] in DISPATCH or (b, x.ins[-1][0]) in self.code.moves): return out
+        nxt = (b, x.ins[-1][0] + last[3])
+        if nxt != following: out.append(f"jp {label(nxt)}" if nxt in self.B else "jp crash")
+        return out
+
+    # places in memory
+
+    def table(self, arg):
+        """A fixed address in the program: the name of its copy in this bank."""
+        k = (7 if arg >= 0xC000 else self.b, arg); self.wanted.add(k); return f"T{k[0]}_{arg:04X}"
+
+    def fetch(self, mode, arg):
+        """Operand into l; keeps a."""
+        if mode == "imm": return [f"ld l,${arg:02X}"]
+        if mode in ("abs", "abx", "aby"):
+            reg = {"abx": "bc", "aby": "de"}.get(mode)
+            if hardware(arg):
+                if arg not in HW_R: return ["ld l,0"]
+                return [f"call {HW_R[arg]}"]
+            if arg >= 0x8000:
+                add = [f"add hl,{reg}"] if reg else []
+                if self.b == 7 and arg < 0xC000: return [f"ld hl,{h(arg - 0x4000)}"] + add + ["call rdprg"]
+                return [f"ld hl,{self.table(arg)}"] + add + ["ld l,(hl)"]
+        if mode == "iny":
+            return [f"ldh ({h(TA)}),a", f"ld a,({h(0xC000 + arg)})", "ld l,a", f"ld a,({h(0xC000 + (arg + 1 & 255))})", "call rdiny"]
+        if mode == "inx": raise ValueError("(zp,X) is not used by this game")
+        return operand(mode, arg)
+
+    def load(self, r, mode, arg):
+        if mode == "imm": return [f"ld {r},${arg:02X}"]
+        if mode in ("zpg", "abs") and r == "a" and arg < 0x8000 and not hardware(arg): return [f"ld a,({h(place(arg))})"]
+        f = self.fetch(mode, arg)
+        return f[:-1] + [f"ld {r},(hl)"] if f[-1] == "ld l,(hl)" else f + [f"ld {r},l"]
+
+    def alu(self, op, mode, arg):
+        if mode == "imm": return [f"{op} ${arg:02X}"]
+        f = self.fetch(mode, arg)
+        return f[:-1] + [f"{op} (hl)"] if f[-1] == "ld l,(hl)" else f + [f"{op} l"]
+
+    def store(self, r, mode, arg):
+        if arg >= 0x8000 and mode != "iny": return []
+        if mode in ("abs", "abx", "aby") and hardware(arg):
+            w = [f"call {HW_W[arg]}"] if arg in HW_W else [] if arg < 0x4000 else \
+                [f"ld hl,{h(arg)}"] + ([f"add hl,{'bc' if mode == 'abx' else 'de'}"] if mode != "abs" else []) + ["call wapu"]
+            return w if r == "a" or not w else [f"ldh ({h(TA)}),a", f"ld a,{r}", *w, f"ldh a,({h(TA)})"]
+        if mode in ("zpg", "abs") and r == "a": return [f"ld ({h(place(arg))}),a"]
+        return address(mode, arg) + [f"ld (hl),{r}"]
+
+    # instructions
+
+    def branch(self, name, flags):
+        """flags says how the wanted flag can be read from the processor: {flag: (test code, condition when set)}"""
+        f, want = CC[name]; test, cc = flags[f]
+        no = {"z": "nz", "nz": "z", "c": "nc", "nc": "c"}
+        return test + [f"jp {cc if want else no[cc]},"]
+
+    def pair(self, x, n, after):
+        (a, i), (a2, j) = x.ins[n], x.ins[n + 1]
+        name, mode, arg, _ = i; nm2, mode2, arg2, _ = j; live = after[n + 1]
+        if name in ("CLC", "SEC") and nm2 == {"CLC": "ADC", "SEC": "SBC"}[name] and "V" not in live:
+            add = name == "CLC"; out = self.alu("add a," if add else "sub", mode2, arg2)
+            out = [o.replace("add a, ", "add a,") for o in out]
+            if n + 2 < len(x.ins) and x.ins[n + 2][1][0] in ("BCC", "BCS") and "C" not in after[n + 2]:
+                br = x.ins[n + 2][1]
+                return out + nz(after[n + 2]) + self.jump(self.branch(br[0], {"C": ([], "c" if add else "nc")}), br, x), 3
+            return out + nz(live) + self.carry(live, not add), 2
+        if nm2 not in CC: return None
+        f = CC[nm2][0]; r = {"X": "c", "Y": "e"}.get(name[2:3], "a")
+        done = lambda out, flags: (out + self.jump(self.branch(nm2, flags), j, x), 2)
+        if name in ("CMP", "CPX", "CPY") and f in "CZ" and not live & set("NZC"):
+            r = {"CMP": "a", "CPX": "c", "CPY": "e"}[name]
+            out = self.alu("cp", mode, arg)
+            if r != "a":
+                f2 = self.fetch(mode, arg) if mode != "imm" else []
+                out = f2 + ["ld h,a", f"ld a,{r}", f"cp ${arg:02X}" if mode == "imm" else "cp l", "ld a,h"]
+            return done(out, {"C": ([], "nc"), "Z": ([], "z")})
+        if f in "NZ" and name in ("LDA", "TXA", "TYA", "AND", "ORA", "EOR"):
+            out = self.one(x, a, i, live & set("NZ"))
+            return done(out, {"Z": (["and a"] if name in ("LDA", "TXA", "TYA") else [], "z"), "N": (["bit 7,a"], "nz")})
+        if f in "NZ" and name in ("LDX", "LDY", "INX", "INY", "DEX", "DEY"):
+            return done(self.one(x, a, i, live & set("NZ")), {"Z": ([f"inc {r}", f"dec {r}"] if name[0] == "L" else [], "z"), "N": ([f"bit 7,{r}"], "nz")})
+        if f in "NZ" and name in ("TAX", "TAY"): return done(self.one(x, a, i, live & set("NZ")), {"Z": (["and a"], "z"), "N": (["bit 7,a"], "nz")})
+        if f in "NZ" and name in ("INC", "DEC") and not live & set("NZ") and not hardware(arg):
+            return done(address(mode, arg) + [f"{name.lower()} (hl)"], {"Z": ([], "z"), "N": (["bit 7,(hl)"], "nz")})
+        if name == "BIT" and f in "NV" and not live & set("NZV"):
+            f1 = ["call r2002split"] if arg == 0x2002 and f == "V" else self.fetch(mode, arg)
+            return done(f1, {"N": (["bit 7,l"], "nz"), "V": (["bit 6,l"], "nz")})
+        if name in ("ASL", "LSR") and mode == "acc" and f == "C" and "C" not in live:
+            return done([("sla" if name == "ASL" else "srl") + " a"] + nz(live), {"C": ([], "c")})
+        return None
+
+    def carry(self, live, invert):
+        if "C" not in live: return []
+        return [f"ldh ({h(TA)}),a"] + (["ccf"] if invert else []) + ["ld a,0", "rla", f"ldh ({h(FC)}),a", f"ldh a,({h(TA)})"]
+
+    def goal(self, t, x, site):
+        """Name to jump or call to for a 6502 address."""
+        b = x.key[0]
+        if t in NATIVE: return NATIVE[t]
+        if t >= 0xC000 or t < 0x8000: k = (7, t)
+        elif b != 7: k = (b, t)
+        else:
+            banks = sorted(self.code.far[7, site])
+            if not banks: return "crash"
+            self.by_bank[t] |= set(banks); return f"P_{t:04X}"
+        return label(k) if k in self.B else "crash"
+
+    def jump(self, lines, i, x):
+        return lines[:-1] + [lines[-1] + self.goal(i[2], x, x.ins[-1][0])]
+
+    def one(self, x, a, i, live):
+        name, mode, arg, n = i; b = x.key[0]
+        if (b, a) in self.code.hops:
+            to, t = self.code.hops[b, a]
+            return [f"ld a,{to}", "ld ($C769),a", "ldh ($FF85),a", f"{'jp' if name == 'JMP' else 'call'} {label((to, t))}"]
+        if name == "JSR":
+            if arg in DISPATCH:
+                t = self.code.tables[b, a]; self.dispatch.append((x.key, a, t))
+                return (["ld a,($C73D)"] if arg == 0xD382 else []) + [f"ld hl,D{b}_{a:04X}", "jp dispatch"]
+            if (b, a) in self.code.moves: return ["call swapprg", f"jp {label((self.code.moves[b, a], a + n))}"]
+            return [f"call {self.goal(arg, x, a)}"]
+        if name == "JMP":
+            if mode == "ind": return [f"ld hl,{h(place(arg))}", "jp jumpind"]
+            return [f"jp {self.goal(arg, x, a)}"]
+        if name in ("RTS", "RTI"): return ["ret"]
+        if name == "BRK": return ["jp crash"]
+        if name in ("TXS", "TSX"): return []
+        if name in CC: return self.jump(translate(name, mode, target="")[:-1] + self.branch(name, {CC[name][0]: ([], "z" if CC[name][0] == "Z" else "nz")}), i, x)
+        if name in ("LDA", "LDX", "LDY"): r = {"A": "a", "X": "c", "Y": "e"}[name[2]]; return self.load(r, mode, arg) + nz(live, r)
+        if name in ("STA", "STX", "STY"): return self.store({"A": "a", "X": "c", "Y": "e"}[name[2]], mode, arg)
+        if name in ("AND", "ORA", "EOR"): return self.alu({"AND": "and", "ORA": "or", "EOR": "xor"}[name], mode, arg) + nz(live)
+        if name == "PLA" and (b, a) in self.drops:             # two in a row throw a return address away
+            if self.code.ins.get((b, a + 1), "?")[0] == "PLA": return ["call dropframe"]
+            if self.code.ins.get((b, a - 1), "?")[0] == "PLA": return []
+        if name == "PHP":
+            return [f"ldh ({h(TA)}),a", f"ldh a,({h(FC)})", "ld h,a", f"ldh a,({h(FZ)})", "ld l,a", "push hl", f"ldh a,({h(TA)})"]
+        if name == "PLP": return [f"ldh ({h(TA)}),a", "pop hl", "ld a,h", f"ldh ({h(FC)}),a", "ld a,l", f"ldh ({h(FZ)}),a", f"ldh a,({h(TA)})"]
+        plain = translate(name, mode, arg, live) if not (mode == "iny" or arg and arg >= 0x2000 and mode != "rel" and not 0x5F00 <= arg < 0x8000) else None
+        if plain is not None: return plain
+        # arithmetic with an operand that needs fetching: get it into l, then go on as for an immediate
+        body = translate(name, "imm", 0, live)
+        if body[0] != "ld l,$00": raise ValueError(f"cannot translate {name} {mode} ${arg:X} at {b}:{a:04X}")
+        return self.fetch(mode, arg) + body[1:]
+
+
+def stack(B):
+    """Depth of the 6502's own pushes at each block, and the PLAs that throw a return address away."""
+    depth, drops, tied = {}, {}, []
+    called = {c for x in B.values() for c in x.calls}
+    todo = [(k, 0) for k in called] + [(k, 0) for k in B if k not in called and not any(True for _ in ())]
+    seen = set(); order = [(k, 0) for k in sorted(called)]
+    pred = {j for x in B.values() for j in x.jumps}
+    order += [(k, 0) for k in sorted(B) if k not in pred and k not in called]
+    while order:
+        k, d = order.pop()
+        if (k, d) in seen or abs(d) > 8: continue
+        seen.add((k, d)); depth.setdefault(k, d); low = d < 0
+        for a, i in B[k].ins:
+            if i[0] in ("PHA", "PHP"): d += 1
+            if i[0] in ("PLA", "PLP"):
+                if d <= 0:
+                    if i[0] == "PLA": drops[k[0], a] = d % 2 == 0
+                    d -= 1
+                    if d == -2: d = 0
+                else: d -= 1
+        for j in B[k].jumps:
+            if d: tied.append((k, j))
+            order.append((j, d))
+    return depth, drops, tied
+
+
+def groups(B, tied):
+    """Blocks that must share a bank: loops, and jumps made while something is on the stack."""
+    index, low, on, st, comp, count = {}, {}, set(), [], {}, 0
+    for root in B:                                            # Tarjan, without recursion
+        if root in index: continue
+        work = [(root, iter(B[root].jumps))]; index[root] = low[root] = len(index); st.append(root); on.add(root)
+        while work:
+            k, it = work[-1]
+            for j in it:
+                if j not in index:
+                    index[j] = low[j] = len(index); st.append(j); on.add(j); work.append((j, iter(B[j].jumps))); break
+                if j in on: low[k] = min(low[k], index[j])
+            else:
+                work.pop()
+                if work: low[work[-1][0]] = min(low[work[-1][0]], low[k])
+                if low[k] == index[k]:
+                    while True:
+                        j = st.pop(); on.discard(j); comp[j] = count
+                        if j == k: break
+                    count += 1
+    parent = list(range(count))
+
+    def top(x):
+        while parent[x] != x: parent[x] = parent[parent[x]]; x = parent[x]
+        return x
+    for k, j in tied: parent[top(comp[k])] = top(comp[j])
+    # keep a block with the one it falls into, or jumps to nearby, when both come from the same NES bank
+    out = defaultdict(list)
+    for k in B: out[top(comp[k])].append(k)
+    return [sorted(v) for v in out.values()]

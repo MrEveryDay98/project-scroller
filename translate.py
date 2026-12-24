@@ -30,7 +30,7 @@ maph_prg: sub $40
 
 def place(a):
     if a < 0x2000: return 0xC000 + (a & 0x7FF)
-    if 0x6000 <= a < 0x8000: return a + 0x4000
+    if 0x5F00 <= a < 0x8000: return a + 0x4000             # just below: a table counted from 1
     if 0x8000 <= a < 0xC000: return a - 0x4000
     if a >= 0xC000: return a - 0xC000
     raise ValueError(f"${a:04X} is a hardware register and needs its own handler")
@@ -44,7 +44,7 @@ def address(mode, arg):
     if mode in ("zpg", "abs"): return [f"ld hl,{h(place(arg))}"]
     if mode in ("zpx", "zpy"):
         r = "c" if mode == "zpx" else "e"
-        return [f"ldh ({h(TA)}),a", f"ld a,${arg:02X}", f"add a,{r}", "ld l,a", "ld h,$C0", f"ldh a,({h(TA)})"]
+        return [f"ld hl,{h(0xC000 + arg)}", f"add hl,{'bc' if r == 'c' else 'de'}", "ld h,$C0"]   # wraps in page 0
     if mode in ("abx", "aby"): return [f"ld hl,{h(place(arg))}", f"add hl,{'bc' if mode == 'abx' else 'de'}"]
     if mode == "iny":
         return [f"ldh ({h(TA)}),a", f"ld a,({h(0xC000 + arg)})", "ld l,a", f"ld a,({h(0xC000 + (arg + 1 & 255))})",
