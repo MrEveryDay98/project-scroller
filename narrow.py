@@ -76,7 +76,7 @@ na1: ld (hl+),a
  jr c,na2
  sub 60
 na2: ld ($CB58),a
- ld a,13
+ ld a,14
  ld ($CB59),a
 na3: call narrow_row
  jr c,na_out

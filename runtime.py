@@ -1533,10 +1533,23 @@ fe_steady: ldh a,($97)
  ldh ($98),a
  xor a
  ldh ($97),a
- call to_choose
+ ldh a,($B1)
+ and a
+ jr nz,fe_ask
+ ld a,($C736)
+ cp $0B
+ jr z,fe_window_open
+ cp 5
+ jr nz,fe_ask
+ jr fe_no_menu
+fe_window_open: ld a,($C524)
+ cp 5
+ jr nz,fe_no_menu
+fe_ask: call to_choose
  ldh a,($B1)
  and a
  jr nz,to_sprites
+fe_no_menu:
  ldh a,($98)
  and a
  jr nz,fe_side

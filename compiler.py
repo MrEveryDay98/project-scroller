@@ -363,6 +363,14 @@ class Emitter:
             return self.withcarry(name, mode, arg) + nz(live) + self.jump(self.branch(nm2, {"C": ([], "c" if name == "ADC" else "nc")}), j, x), 2
         f = CC[nm2][0]; r = {"X": "c", "Y": "e"}.get(name[2:3], "a")
         done = lambda out, flags: (out + self.jump(self.branch(nm2, flags), j, x), 2)
+        if name in ("CMP", "CPX", "CPY") and f in "CZ" and live & set("NZ") and (mode == "imm" or f == "C"):
+            # keep the difference for later, and branch on the flags the processor has right now
+            r = {"CMP": "a", "CPX": "c", "CPY": "e"}[name]; take = [] if r == "a" else [f"ld a,{r}"]
+            sub = [f"sub ${arg:02X}"] if mode == "imm" else ["sub l"]; pre = [] if mode == "imm" else self.fetch(mode, arg)
+            out = pre + ["ld h,a"] + take + sub + nz(live) + (["sbc a,a", "inc a", f"ldh ({h(FC)}),a"] if "C" in live else [])
+            again = take + [f"cp ${arg:02X}"] if f == "Z" else []
+            out += (["ld a,h"] + again if r == "a" else again + ["ld a,h"])
+            return done(out, {"C": ([], "nc"), "Z": ([], "z")})
         if name in ("CMP", "CPX", "CPY") and f == "C" and "C" in live and not live & set("NZ"):
             body, have = self.arith(name, mode, arg, None)
             return done(body + self.carry(live, True), {"C": ([], "nc")})

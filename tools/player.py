@@ -50,4 +50,4 @@ class Player:
             if done: break
             self.pb.tick(1, False); self.frames += 1
         else: raise SystemExit("no update to " + what + " at")
-        self.pb.hook_deregister(0, at)
+        self.used = at                                        # PyBoy cannot hook a place again once it was released

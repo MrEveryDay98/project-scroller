@@ -26,7 +26,8 @@ def tables():
 
 
 def pulse(n):
-    """Channel 1 or 2. State: +0 frames left, +1 volume last set, +2/+3 pitch last set, +4/+5 period, +6 slide."""
+    """Channel 1 or 2. State: +0 frames left, +1 volume last set, +2/+3 pitch last set, +4/+5 period, +6 slide, +7 volume
+    register last seen; $CAC1-$CAC4 the periods last seen."""
     r, t, bit = 0x84 + 4 * n, 0xA0 + 8 * (n - 1), n - 1; nr = {1: 0x11, 2: 0x16}[n]; p = f"p{n}_"
     a = lambda k: f"($CA{r + k:02X})"
     st = lambda k: f"($CA{t + k:02X})"
@@ -110,7 +111,30 @@ def pulse(n):
  pop af
  jr {p}step
 {p}kept: ld {st(6)},a
-{p}even: ld a,{st(5)}
+{p}even: ld a,($CAC0)
+ bit {bit},a
+ jr nz,{p}work
+ ld a,{st(7)}
+ ld b,a
+ ld a,{a(0)}
+ cp b
+ jr nz,{p}work
+ ld a,($CA{0xC1 + 2 * bit:02X})
+ ld b,a
+ ld a,{st(4)}
+ cp b
+ jr nz,{p}work
+ ld a,($CA{0xC2 + 2 * bit:02X})
+ ld b,a
+ ld a,{st(5)}
+ cp b
+ jp z,{p}done
+{p}work: ld a,{a(0)}
+ ld {st(7)},a
+ ld a,{st(4)}
+ ld ($CA{0xC1 + 2 * bit:02X}),a
+ ld a,{st(5)}
+ ld ($CA{0xC2 + 2 * bit:02X}),a
  cp 8
  jr nc,{p}mute
  ld h,a
@@ -159,7 +183,9 @@ def pulse(n):
  or $80
  ldh ($FF{nr + 3:02X}),a
  jr {p}done
-{p}mute: xor a
+{p}mute: ld a,$FF
+ ld ($CA{0xC2 + 2 * bit:02X}),a
+ xor a
  ld {st(1)},a
  ldh ($FF{nr + 1:02X}),a
 {p}done:

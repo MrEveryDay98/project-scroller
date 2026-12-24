@@ -12,7 +12,8 @@ places = {}
 for k, v in N.items():
     if k.startswith("A_L"): places.setdefault((N["B_" + k[2:]] if v >= 0x4000 else 0, v), k[2:])
     elif k[0].islower() and v < 0x4000 and k not in ("hud_table", "colours", "digits", "framing"): places.setdefault((0, v), k)
-for (b, v), k in places.items(): pb.hook_register(b, v, cb, k)
+for (b, v), k in places.items():
+    if (b, v) != (0, getattr(go, "used", None)): pb.hook_register(b, v, cb, k)
 before = m[0xCAF8]; pb.tick(frames, False); ran = (m[0xCAF8] - before) & 255
 print(f"{ran} game frames in {frames}; cycles per game frame:")
 whole = sum(time.values()); group = collections.Counter()
