@@ -63,6 +63,7 @@ def build(nes):
     rt = re.sub(r"\bjr\b", "jp", runtime.SOURCE + HELPERS)       # shorten() makes the near ones short again
     hud = "hud_table: " + "\n".join(f"db {x},{n}" for x, n in runtime.hud_table())
     col = colours(range(64)); hud += "\ncolours: " + "\n".join("db " + ",".join(str(v) for v in col[i:i + 16]) for i in range(0, 128, 16))
+    hud += "\ndigits: " + "\n".join("db " + ",".join(map(str, runtime.digits()[i:i + 8])) for i in range(0, 136, 8))
     rt_size = len(assemble(rt + hud, 0x150, dummy(rt + hud))[0])
     room = 0x4000 - 0x150 - rt_size - 0x500                                # the rest is for stubs
     zero, banks = Bank(0, 0x150, room), []

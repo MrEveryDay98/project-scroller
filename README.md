@@ -1,8 +1,9 @@
 # Project Scroller
 
 A Python program that converts the user's own NES ROM of a side-scrolling adventure, with a fan patch
-applied, into a Game Boy Color ROM. Early work: the menus, the first area and walking around in it run.
-There is no sound yet, and the overworld is not drawn correctly.
+applied, into a Game Boy Color ROM. Early work: the menus, the first area, the
+overworld and a first fight run. There is no sound yet, fights are slower than on the NES, and the menus do not fit
+the screen.
 
 This repository holds code only: no ROMs, no game art, text or music, and no patch files.
 This is an unofficial fan project, not connected with Nintendo.

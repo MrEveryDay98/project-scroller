@@ -4,8 +4,8 @@ High memory: $80-$83 6502 flags, $84 scratch (TA), $85 NES bank, $86 bank in sig
 $8C NMI allowed, $8D NMI running, $8E $2001, $8F $2000, $90/$91 scroll, $92 write toggle, $93/$94 video address,
 $95 read buffer, $96 palette changed, $97/$98 split asked for / in use, $99/$9A Game Boy scroll, $9B/$9C camera,
 $9D first column on the map, $9E buttons, $9F poll toggle, $A0 graphics bank, $A1 blank, $A2 mirroring, $A3 column to
-copy, $A4 place in the status bar, $A5 colours ready, $A6 scratch, $A7 end of the sprites in use, $A8 a frame passed
-during an update, so the next one starts at once,
+copy, $A4 place in the status bar, $A5 colours ready, $A6 scratch, $A7 end of the sprites in use, $A8 frames that
+passed during an update, up to 3, so the next ones start at once,
 $A9 height of the camera for sprites, $AA/$AB bits written to the cartridge chip.
 With the NES screens one above the other: $AC first of 60 rows on the map, $AD the map's row for it, $AE rows whose
 colours changed; $AF everything has to be copied again. Work memory: $C800 sprites, $CA00 NES palette, $CA20 its colours, bank 2 at $D000
@@ -1160,18 +1160,7 @@ vb_nocol: call hud_cells
  ldh a,($8D)
  and a
  jr nz,vb_shown
- ldh a,($8E)
- and $18
- ld b,1
- jr z,vb_blank
- dec b
-vb_blank: ldh a,($A1)
- cp b
- jr z,vb_shown
- ld a,b
- ldh ($A1),a
- ld a,1
- ldh ($96),a
+ call blanking
 vb_shown:
  ldh a,($96)
  cp 1
@@ -1179,7 +1168,10 @@ vb_shown:
  ldh a,($8D)
  and a
  jr z,vb_update
- ld a,1
+ ldh a,($A8)
+ cp 3
+ jr nc,vb_end
+ inc a
  ldh ($A8),a
  jr vb_end
 vb_update: ldh a,($8C)
@@ -1189,9 +1181,7 @@ vb_update: ldh a,($8C)
  ldh ($8D),a
  ld hl,$FF80
  call push_state
-vb_again: xor a
- ldh ($A8),a
- ld a,($CAF8)
+vb_again: ld a,($CAF8)
  inc a
  ld ($CAF8),a
  di
@@ -1207,9 +1197,13 @@ vb_again: xor a
  ldh a,($A8)
  and a
  jr z,vb_done
+ dec a
+ ldh ($A8),a
  ldh a,($8C)
  bit 7,a
  jr nz,vb_again
+ xor a
+ ldh ($A8),a
 vb_done: call pop_state
  xor a
  ldh ($8D),a
@@ -1380,16 +1374,40 @@ hc5: ldh a,($41)
 hc6: ldh ($A4),a
  ret
 
-frame_end: ldh a,($97)
+blanking: ldh a,($8E)
+ and $18
+ ld b,1
+ jr z,bl1
+ dec b
+bl1: ldh a,($A1)
+ cp b
+ ret z
+ ld a,b
+ ldh ($A1),a
+ ld a,1
+ ldh ($96),a
+ ret
+frame_end: call blanking
+ ldh a,($97)
  ldh ($98),a
  xor a
  ldh ($97),a
  ldh a,($98)
  and a
  jr nz,fe_side
- ld a,48
+ ld hl,framing
+ ld a,($C736)
+ cp 5
+ jr c,fe_menu
+ ld a,4
+fe_menu: add a,a
+ add a,l
+ ld l,a
+ jr nc,fe_menu2
+ inc h
+fe_menu2: ld a,(hl+)
  ldh ($9B),a
- ld a,56
+ ld a,(hl)
  ldh ($9C),a
  ld b,a
  ldh a,($91)
@@ -1412,6 +1430,7 @@ fe_inside: ldh ($9A),a
  call rows
  jr fe_sprites
  jr fe_window
+framing: db 16,24,56,56,48,72,48,72,48,56
 fe_side: call camera
  ldh a,($9C)
  sub 16
@@ -1816,10 +1835,138 @@ crash: di
  ld ($CAF0),a
  ld a,h
  ld ($CAF1),a
+ db $08,$F2,$CA
  ld a,$EE
  ld ($CAFF),a
+crash_ly: ldh a,($44)
+ cp 145
+ jr nz,crash_ly
+ xor a
+ ldh ($40),a
+ ldh ($4F),a
+ ldh ($42),a
+ ldh ($43),a
+ ld hl,$9800
+ ld bc,$0400
+ ld d,16
+crash_clear: ld a,d
+ ld (hl+),a
+ dec bc
+ ld a,b
+ or c
+ jr nz,crash_clear
+ ld a,1
+ ldh ($4F),a
+ ld hl,$9800
+ ld bc,$0400
+ call clear
+ xor a
+ ldh ($4F),a
+ ld hl,digits
+ ld de,$8000
+ ld b,136
+crash_font: ld a,(hl+)
+ ld (de),a
+ inc de
+ ld (de),a
+ inc de
+ dec b
+ jr nz,crash_font
+ ld a,$80
+ ldh ($68),a
+ ld b,4
+crash_pal: ld a,b
+ cp 4
+ ld a,0
+ jr z,crash_dark
+ ld a,$FF
+crash_dark: ldh ($69),a
+ ldh ($69),a
+ dec b
+ jr nz,crash_pal
+ ld hl,$9821
+ ldh a,($86)
+ call hexbyte
+ inc hl
+ ldh a,($85)
+ call hexbyte
+ inc hl
+ ld a,($C736)
+ call hexbyte
+ inc hl
+ ld a,($C707)
+ call hexbyte
+ inc hl
+ ld a,($C561)
+ call hexbyte
+ inc hl
+ ld a,($CAF8)
+ call hexbyte
+ ld hl,$9861
+ ld a,($CAF1)
+ call hexbyte
+ ld a,($CAF0)
+ call hexbyte
+ inc hl
+ ld a,($CAF3)
+ call hexbyte
+ ld a,($CAF2)
+ call hexbyte
+ ld a,($CAF2)
+ ld e,a
+ ld a,($CAF3)
+ ld d,a
+ ld hl,$98A1
+ ld b,11
+crash_line: ld c,4
+crash_word: ld a,d
+ cp $D0
+ jr nc,crash_show
+ inc de
+ ld a,(de)
+ call hexbyte
+ dec de
+ ld a,(de)
+ call hexbyte
+ inc de
+ inc de
+ inc hl
+ dec c
+ jr nz,crash_word
+ push bc
+ ld bc,12
+ add hl,bc
+ pop bc
+ dec b
+ jr nz,crash_line
+crash_show: ld a,$91
+ ldh ($40),a
 crash_wait: jr crash_wait
+hexbyte: push af
+ swap a
+ call hexdigit
+ pop af
+hexdigit: and 15
+ ld (hl+),a
+ ret
 """
+
+DIGITS = """
+.###. ..#.. .###. .###. ...#. ##### .###. ##### .###. .###. .###. ####. .###. ####. ##### #####
+#...# .##.. #...# #...# ..##. #.... #.... ....# #...# #...# #...# #...# #...# #...# #.... #....
+#..## ..#.. ....# ....# .#.#. ####. #.... ...#. #...# #...# #...# #...# #.... #...# #.... #....
+#.#.# ..#.. ..##. ..##. #..#. ....# ####. ..#.. .###. .#### ##### ####. #.... #...# ####. ####.
+##..# ..#.. .#... ....# ##### ....# #...# ..#.. #...# ....# #...# #...# #.... #...# #.... #....
+#...# ..#.. #.... #...# ...#. #...# #...# ..#.. #...# ....# #...# #...# #...# #...# #.... #....
+.###. .###. ##### .###. ...#. .###. .###. ..#.. .###. .###. #...# ####. .###. ####. ##### #....
+"""
+
+
+def digits():
+    """The signs 0-9 and A-F for the crash report, then a blank."""
+    rows = [line.split() for line in DIGITS.split("\n") if line]
+    out = [int("".join("1" if c == "#" else "0" for c in rows[y][n]) + "000", 2) if y < 7 else 0 for n in range(16) for y in range(8)]
+    return out + [0] * 8
 
 
 def hud_table():

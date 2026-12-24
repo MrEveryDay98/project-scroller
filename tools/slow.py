@@ -26,7 +26,7 @@ def cb(k):
 places = {}
 for k, v in N.items():
     if k.startswith("A_L"): places.setdefault((N["B_" + k[2:]] if v >= 0x4000 else 0, v), k[2:])
-    elif k[0].islower() and v < 0x4000 and k not in ("hud_table", "colours"): places.setdefault((0, v), k)
+    elif k[0].islower() and v < 0x4000 and k not in ("hud_table", "colours", "digits", "framing"): places.setdefault((0, v), k)
 for (b, v), k in places.items(): pb.hook_register(b, v, cb, k)
 run(play); t = sorted(u[0] for u in updates)
 print(f"{len(t)} updates; cycles: middle {t[len(t) // 2]}, 90% {t[len(t) * 9 // 10]}, most {t[-1]}; over 33000: {sum(x > 33000 for x in t)}")

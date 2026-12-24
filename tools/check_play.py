@@ -1,12 +1,12 @@
-"""Play a build, then give the NES (cynes) the buttons each update saw, and compare: check_play.py NES-ROM BUILD [PICTURES] [BUTTONS]
+"""Play a build, then give the NES (cynes) the buttons each update saw, and compare: check_play.py NES-ROM BUILD [PICTURES] [BUTTONS [BUTTONS TO GET THERE]]
 
 A sample is taken when an update of the game ends, so a skipped frame does not count as a difference; it is counted apart."""
 import sys, json, cynes
 from cynes import NES
 from pyboy import PyBoy
-START = "300 10:S 60 10:S 60 10:A 20 10:S 60 10:S 300"
+START = "300 10:S 60 10:S 60 10:A 20 10:S 60 10:S 300" + (" " + sys.argv[5] if len(sys.argv) > 5 else "")
 PLAY = sys.argv[4] if len(sys.argv) > 4 else "40:R 20 30:L 10:LA 40:L 20 12:A 60 30:D 10 6:B 40 60:R 10:RA 50:R 6:B 30 20:D 6:DB 40 90:L 30"
-WATCH = {0x4D: "x", 0x3B: "page", 0x29: "y", 0x80: "picture", 0x9F: "facing", 0x70: "speed", 0x57D: "fall", 0x736: "mode", 0x774: "life", 0x773: "magic", 0x72C: "scroll"}
+WATCH = {0x4D: "x", 0x3B: "page", 0x29: "y", 0x80: "picture", 0x9F: "facing", 0x70: "speed", 0x57D: "fall", 0x736: "mode", 0x774: "life", 0x773: "magic", 0x72C: "scroll", 0x73: "map y", 0x74: "map x"}
 NESKEY = dict(A="A", B="B", S="START", U="UP", D="DOWN", L="LEFT", R="RIGHT"); GBKEY = dict(A="a", B="b", S="start", U="up", D="down", L="left", R="right")
 def steps(s):
     for p in s.split():
@@ -30,8 +30,9 @@ for pad, _ in seen:
 got = [s for _, s in seen]; n = len(got)
 best = min(range(-3, 4), key=lambda d: sum(want[i] != got[i + d] for i in range(5, n - 5)))
 bad = [i for i in range(5, n - 5) if want[i] != got[i + best]]
-print(f"{frames} frames, {n} updates, {len(bad)} differ (offset {best:+d}), {len(set(x[:3] for x in want))} places visited")
+print(f"{frames} frames, {n} updates, {len(bad)} differ (offset {best:+d}), {len(set(x[:3] + x[-2:] for x in want))} places visited")
 for i in bad[:5]: print("  update", i, dict(zip(WATCH.values(), want[i])), "build", got[i + best])
+if m[0xFFA2] == 3: print("overworld: the map is not compared"); sys.exit(bool(bad))
 wrong = sum(m[0, 0x9800 + row * 32 + (c & 31)] != m[2, 0xD000 + (c & 32) * 32 + row * 32 + (c & 31)] for c in ((m[0xFF9D] + j) & 63 for j in range(32)) for row in range(4, 30))
 print(f"{wrong} of 832 squares on the map differ from the screen in memory")
 if len(sys.argv) > 3:
