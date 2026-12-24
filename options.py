@@ -92,10 +92,11 @@ class Options:
                     if f in MOVED: rom = move(nes, rom, *MOVED[f])
                 self.images[g, v] = rom
 
-    def program(self):
+    def program(self, tell=lambda done, what: None):
         """Blocks of all versions together, and what the linker needs of the code."""
         base = find(self.nes[16:16 + PRG]); codes = {None: base}
-        for k, rom in self.images.items():
+        for n, (k, rom) in enumerate(self.images.items()):
+            tell(.02 + .5 * n / len(self.images), "Reading the game's program")
             if rom[16:16 + PRG] != self.nes[16:16 + PRG]: codes[k] = find(rom[16:16 + PRG])
         self.codes = codes; covered = {}
         for k, c in codes.items():
@@ -115,7 +116,8 @@ class Options:
             d = {i: rom[16 + i] for i in range(PRG) if rom[16 + i] != self.nes[16 + i] and i not in covered[k] and i not in covered[None]}
             if d: self.data[k] = d
         made = {}
-        for k, c in codes.items(): c.leaders, c.vectors, c.far = leaders, vectors, far; made[k] = blocks(c, False)
+        for n, (k, c) in enumerate(codes.items()):
+            tell(.52 + .18 * n / len(codes), "Reading the game's program"); c.leaders, c.vectors, c.far = leaders, vectors, far; made[k] = blocks(c, False)
         out = {}
 
         def same(k, x, y):

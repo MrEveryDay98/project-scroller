@@ -29,6 +29,7 @@ This is an unofficial fan project, not connected with Nintendo.
 - `sound.py`: plays the NES's sound commands on the Game Boy's channels
 - `samples.py`: converts the NES's recorded sounds for the wave channel and plays them
 - `link.py`: packs it all into a 2 MB ROM
+- `webpage.py`, `page/`, `tools/make_page.py`: a page that builds the ROM in a browser, modelled on project-seasonal's
 - `asm.py`, `nescolors.py`: from [project-seasonal](https://github.com/MrEveryDay98/project-seasonal)
 - `tools/`: checks, and tools for finding faults
 
@@ -47,6 +48,13 @@ This is an unofficial fan project, not connected with Nintendo.
 
 The builder needs Python and `py65`; the checks also need `pyboy` and `cynes`. `patched.nes` is the ROM with the fan
 patch already applied. `check_play.py` plays the same buttons on the NES and on the build and compares every update.
+
+## The page
+
+    python3 tools/make_page.py          # writes build/project-scroller.html
+
+One HTML file with the whole builder in it. Drop the unpatched ROM on it; the page downloads the Redux patch from the place where its
+authors publish it, checks it, and builds the same file as `link.py`. The ROM stays on the computer.
 
 ## ROM needed
 

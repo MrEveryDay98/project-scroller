@@ -94,9 +94,10 @@ def place(parts, tables, room, limit=0x3500):
     return out[1:], out[0]
 
 
-def build(nes, folder=None):
+def build(nes, folder=None, tell=None):
+    tell = tell or (lambda done, what: None); tell(0, "Reading the game's program")
     prg, chr_ = nes[16:0x20010], nes[0x20010:0x40010]
-    options = Options(nes, folder); code, B = options.program(); _, drops, tied = stack(B); into, returns, ends = liveness(B, drops)
+    options = Options(nes, folder); code, B = options.program(tell); _, drops, tied = stack(B); into, returns, ends = liveness(B, drops)
     em = Emitter(code, B, into, returns, ends, options); em.drops, em.by_bank = drops, defaultdict(set)
 
     def text(keys):
@@ -121,8 +122,9 @@ def build(nes, folder=None):
     callers = defaultdict(set)
     for k, x in B.items():
         for j in x.calls: callers[j].add(k)
-    parts = []
-    for g in groups(B, tied):
+    parts = []; all_ = groups(B, tied)
+    for n_, g in enumerate(all_):
+        if n_ % 64 == 0: tell(.7 + .12 * n_ / len(all_), "Translating it for the Game Boy")
         t, wanted, disp = text(g)
         size = len(assemble(t, 0x4000, dummy(t))[0]) + sum(3 * len(d[2]) for d in disp)
         parts.append((g, size, frozenset(wanted)))
@@ -201,11 +203,12 @@ def build(nes, folder=None):
             out.append(f"db B_{label(k)}\ndw A_{label(k)}" if ok else "db 0\ndw crash")
         return out
     needq = set(); final = {}
+    tell(.82, "Putting the pieces together")
     for b in [zero] + banks: compose(b)                                    # learns which banks each address needs
     made = {b.number: compose(b) for b in [zero] + banks}
     for b in B: names["B_" + label(b)] = where[b]
-    for b in [zero] + banks:
-        t, win, wanted = made[b.number]; own = set(re.findall(r"^(\w+):", t, re.M))
+    for n_, b in enumerate([zero] + banks):
+        tell(.84 + .1 * n_ / len(banks), "Putting the pieces together"); t, win, wanted = made[b.number]; own = set(re.findall(r"^(\w+):", t, re.M))
         made[b.number] = shorten(t, b.start, {n: 0x4000 for n in re.findall(r"[A-Za-z_]\w*", t) if n not in own}), win, wanted
     # sizes do not depend on addresses, so one round finds every address and the next writes the code
     text_cold = re.sub(r"\bjr\b", "jp", runtime.COLD + layouts.CODE + sound.CODE + narrow.CODE) + cold_data
