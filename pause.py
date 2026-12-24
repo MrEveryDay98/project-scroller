@@ -18,6 +18,7 @@ $CE33 the player is on the way to the saved place, which is put on the map again
 bytes, 1 if a place follows, the place, 1 if a town follows, the town, experience, lives, the sum of all this. The sum of
 the saved game tells whether the two belong together, also after the game has copied one to another number."""
 import re
+import flair
 import schemes
 from nescolors import rgb555
 from options import CHOSEN, OPTIONS
@@ -35,6 +36,7 @@ CODE = """
  jp pause_colours
  jp place
  jp ending
+ jp flair
 pause_tick: ld a,($CBF1)
  inc a
  ld ($CBF1),a
@@ -1173,6 +1175,11 @@ pause_colours: ldh a,($A1)
 pc_black: ld (hl+),a
  dec b
  jr nz,pc_black
+ ld hl,$CED8
+ ld b,32
+pc_dark: ld (hl+),a
+ dec b
+ jr nz,pc_dark
  ret
 pc_lit: ld a,(SCHEME)
  cp 5
@@ -1248,7 +1255,7 @@ pc_not_black: ld a,c
  jr c,pc_tint
 pc_outlined: ld a,($CE34)
  cp 5
- jr nz,pause_dim
+ jr nz,pc_figures
  ld a,d
  sub $68
  cp 2
@@ -1292,6 +1299,7 @@ pc_ready: ld a,($CBF0)
  jr c,pc_flag
  inc a
 pc_flag: ld ($CBFC),a
+pc_figures: call flair_colours
 pause_dim: ld a,($CBF2)
  and a
  ret z
@@ -1300,6 +1308,9 @@ pause_dim: ld a,($CBF2)
  ld b,32
  call pd_1
  ld hl,$CE00
+ ld b,16
+ call pd_1
+ ld hl,$CED8
  ld b,16
  jr pd_1
 pc_copy: ld a,(hl+)
@@ -1383,7 +1394,7 @@ def slots(prg):
     raise ValueError("the table of the saved games was not found")
 
 
-def source(chr_, nes_costs, slots):
+def source(chr_, nes_costs, slots, squares):
     """The code, 2 KB of tiles from the game's pictures, and the colour schemes."""
     page = 8 * 0x2000; bg = lambda t: chr_[page + 0x1000 + t * 16:][:16]; sprite = lambda t: chr_[page + t * 16:][:16]
     letter = lambda c: 0xF4 if c == " " else 0xCE if c == "/" else 0xD0 + int(c) if c.isdigit() else 0xDA + ord(c) - 65
@@ -1418,10 +1429,11 @@ def source(chr_, nes_costs, slots):
         for s in sets:
             for c in s: shades += sum((v * (4 - dark) // 4) << 5 * k for k, v in enumerate(rgb555(c))).to_bytes(2, "little")
     data = {"menu_tiles": bytes(sum(grid, [])), "menu_attrs": bytes(sum(colour, [])), "menu_colours": shades, "options_text": bytes(letter(c) for c in "OPTIONS"), "saved_text": bytes(at[c] for c in "GAME SAVED"), "ask_text": bytes(at[c] for c in "ARE YOU SURE?YESNO"), "usual_map": schemes.USUAL}
+    more, places = flair.data(chr_, squares); data.update(more)
     # the three saved games: a mark, 50 bytes from $0777, 224 bytes from $0600; the addresses are in the game's own routine
-    code = re.sub(r"\bjr\b", "jp", CODE)
+    code = re.sub(r"\bjr\b", "jp", CODE + flair.CODE)
     for name, table in ("MAIN", 0), ("MORE", 6), ("MARK", 24):
         for n in range(3): code = code.replace(f"{name}{n}", str(slots[table // 2 + n] + 0x4000))
-    for a, b in {"SAVED_AT": 0x9C02 + SAVE_ROW * 32, "ITEM_AT1": 0x9C01 + ITEM_ROW * 32, "ITEM_AT2": 0x9C21 + ITEM_ROW * 32, "ITEM_AT3": 0x9C03 + ITEM_ROW * 32, "SAVE_AT1": 0x9C01 + SAVE_ROW * 32, "SAVE_AT2": 0x9C02 + SAVE_ROW * 32, "SAVE_AT3": 0x9C0E + SAVE_ROW * 32, "SAVE_ROW": SAVE_ROW, "SPELL_ROW": SPELL_ROW, "HEART": at["heart"], "MAGIC": at["magic"], "DIGIT": at["0"], "ARROW": at["arrow"], "THE_END": 0xD000 + 24 * 32 + 24, "ITEMS": ITEM_ROW * 32 + 2 - 256, "COSTS": nes_costs - 0x4000, "RAWLOW": 0xCBC0, "SCHEME": CHOSEN + [o[0] for o in OPTIONS].index("COLORS"), "OPTION_AT": 5}.items():
+    for a, b in {"SAVED_AT": 0x9C02 + SAVE_ROW * 32, "ITEM_AT1": 0x9C01 + ITEM_ROW * 32, "ITEM_AT2": 0x9C21 + ITEM_ROW * 32, "ITEM_AT3": 0x9C03 + ITEM_ROW * 32, "SAVE_AT1": 0x9C01 + SAVE_ROW * 32, "SAVE_AT2": 0x9C02 + SAVE_ROW * 32, "SAVE_AT3": 0x9C0E + SAVE_ROW * 32, "SAVE_ROW": SAVE_ROW, "SPELL_ROW": SPELL_ROW, "HEART": at["heart"], "MAGIC": at["magic"], "DIGIT": at["0"], "ARROW": at["arrow"], "THE_END": 0xD000 + 24 * 32 + 24, "ITEMS": ITEM_ROW * 32 + 2 - 256, "COSTS": nes_costs - 0x4000, "RAWLOW": 0xCBC0, "SCHEME": CHOSEN + [o[0] for o in OPTIONS].index("COLORS"), "OPTION_AT": 5, **places}.items():
         code = re.sub(rf"\b{a}\b", str(b), code)
     return code + "\n" + "\n".join(f"{n}:\n" + "\n".join("db " + ",".join(map(str, d[i:i + 16])) for i in range(0, len(d), 16)) for n, d in data.items()), b"".join(bytes(t[y // 2 + (y & 1) * 8] for y in range(16)) for t in tiles).ljust(2048, b"\0") + b"".join(schemes.tables())

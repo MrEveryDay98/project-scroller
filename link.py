@@ -6,6 +6,7 @@ from collections import defaultdict
 from asm import assemble, shorten
 from discover import find
 from compiler import liveness, stack, groups, order, Emitter, label
+import flair
 import schemes
 import runtime
 import layouts
@@ -247,7 +248,7 @@ def build(nes, folder=None):
     t = menu.source(options, records, chr_); frozen, _ = assemble(t, 0x4000, {n: names[n] for n in ("swapbank", "swapchr")})
     if len(frozen) > 0x4000: raise ValueError("the bank of the options is too full")
     put(opt, 0, frozen); put(smp, 0, recorded)
-    t, tiles_ = pause.source(chr_, pause.costs(code.prg), pause.slots(code.prg)); frozen, _ = assemble(t, 0x4000, {n: names[n] for n in ("blackout", "convert", "to_options", "rdraw", "bar_again", "start")})
+    t, tiles_ = pause.source(chr_, pause.costs(code.prg), pause.slots(code.prg), schemes.squares(code.prg)); frozen, _ = assemble(t, 0x4000, {n: names[n] for n in ("blackout", "convert", "to_options", "rdraw", "bar_again", "start")})
     if len(frozen) > 0x2000: raise ValueError("the bank of the pause menu is too full")
     put(pau, 0, frozen); put(pau, 0x2000, tiles_)
     # one bank for each NES bank: at the place of a jump target, the bank and address of its translation
@@ -262,15 +263,18 @@ def build(nes, folder=None):
         if any(k[0] == nes_bank and (k[1] & 0x3FFF) < len(data) for k in targets): raise ValueError("no room for the list of close jump targets")
         put(vec + nes_bank, 0, data)
     # graphics banks that are nearly alike: which tiles to change to get from one to the other
-    few, index, known = bytearray(), bytearray(), {}
+    few, index, known, moving = bytearray(), bytearray(), {}, flair.moving(schemes.squares(code.prg))
     for s in sets:
         own = [pages.index(s[n * 8192:(n + 1) * 8192]) for n in range(16)]
-        for a in own:
-            for b in own:
+        for i, a in enumerate(own):
+            for j, b in enumerate(own):
                 if (a, b) not in known:
                     d = [t for t in range(512) if tiles[a][t * 16:][:16] != tiles[b][t * 16:][:16]]
                     known[a, b] = 0x5000 + 512 * len(sets) + len(few) if 0 < len(d) <= 40 else 0
-                    if known[a, b]: few += bytes([len(d)]) + b"".join((t * 16).to_bytes(2, "little") for t in d)
+                    if known[a, b]:
+                        if a != b and {i, j} <= flair.ON_MAP: d = [t for t in d if t not in moving] + moving; few += bytes([len(d) | 128])      # flair.py
+                        else: few += bytes([len(d)])
+                        few += b"".join((t * 16).to_bytes(2, "little") for t in d)
                 index += known[a, b].to_bytes(2, "little")
     if len(index + few) > 0x3000: raise ValueError("the lists of tiles to change are too long")
     put(patch, 0x1000, index + few)

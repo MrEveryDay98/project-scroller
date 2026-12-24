@@ -22,6 +22,7 @@ This is an unofficial fan project, not connected with Nintendo.
 - `options.py`: reads the optional patches and keeps every version of what they change; `menu.py`: their screen
 - `pause.py`: the full-screen pause menu with SAVE and QUIT, and OPTIONS on the screen that chooses a game
 - `schemes.py`: the colour schemes, with colours of their own for each kind of square on the map
+- `flair.py`: moving water and lava on the map, colours of their own for flames, fairies and items, the fade when a place appears
 - `native.py`: hand-written versions of the busiest routines; `calls.json`: how often routines call each other, so that
   the linker can keep them in one bank (`tools/count_calls.py`, `tools/costs.py`, `tools/far_calls.py`)
 - `narrow.py`: draws the opening story in narrower letters, made from the game's own font

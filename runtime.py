@@ -595,7 +595,9 @@ swapchr: srl a
  jr z,chr_all
  call chr_few
  jr chr_end
-chr_all: ld a,c
+chr_all: ld a,$FF
+ ld ($CE38),a
+ ld a,c
  srl a
  ld d,$40
  jr nc,chr_low
@@ -619,6 +621,15 @@ chr_end: ldh a,($86)
  xor a
  ret
 chr_few: ld a,(hl+)
+ ld b,a
+ add a,a
+ jr nc,cf1
+ srl a
+ push hl
+ ld hl,$CE37
+ sub (hl)
+ pop hl
+ ret z
  ld b,a
 cf1: push bc
  ld a,PATCHBANK
@@ -1593,6 +1604,10 @@ vb_scrolled: ldh a,($A5)
  call vb_palette
  ld c,$6A
  call vb_palette
+ ld hl,$CED8
+ ld c,$6A
+ ld a,$A0
+ call vb_palette4
  ld a,($CBFC)
  and a
  jr z,vb_nopal
@@ -1657,6 +1672,9 @@ vb_not_over:
  bit 7,a
  call z,lift
 vb_shown:
+ ld a,($CE35)
+ and a
+ call nz,fade
  ldh a,($96)
  cp 1
  call z,convert
@@ -2007,6 +2025,22 @@ lift: ldh a,($A1)
  ldh ($A1),a
  inc a
  ldh ($96),a
+ ld a,($CBF0)
+ and a
+ ret nz
+ ld a,12
+ ld ($CE35),a
+ ld a,3
+ ld ($CBF2),a
+ ret
+fade: dec a
+ ld ($CE35),a
+ and 3
+ ret nz
+ ld hl,$CBF2
+ dec (hl)
+ inc a
+ ldh ($96),a
  ret
 finish: ldh a,($B1)
  and a
@@ -2102,6 +2136,7 @@ fe_no_map: ld ($CE34),a
  cp $0B
  jr nz,fe_game
 fe_paused: xor a
+ ld ($CE35),a
  ld ($CBF1),a
  inc a
  ld ($CBF0),a
@@ -2112,7 +2147,7 @@ fe_pause: call to_tick
  ret c
  jr fe_game
 fe_options: call to_file
-fe_game:
+fe_game: call to_flair
  ld a,($C736)
  cp $0B
  ld a,0
@@ -2340,6 +2375,9 @@ to_file: call farcall
 to_place: call farcall
  db PAUSEBANK
  dw $400F
+to_flair: call farcall
+ db PAUSEBANK
+ dw $4015
 to_ending: call farcall
  db PAUSEBANK
  dw $4012
@@ -2704,7 +2742,35 @@ sp_put: add a,8
  ld c,a
  ld a,(bc)
  ld (de),a
- inc e
+ dec l
+ ld a,(hl+)
+ rrca
+ jr c,sp_same
+ add a,$58
+ ld c,a
+ ld b,$CE
+ ld a,(bc)
+ and a
+ jr z,sp_same
+ ld c,a
+ ld a,(de)
+ ld b,a
+ bit 3,c
+ jr nz,sp_any
+ xor c
+ and 3
+ jr nz,sp_same
+ ld a,c
+ swap a
+ and 7
+ xor b
+ ld (de),a
+ jr sp_same
+sp_any: xor c
+ and $F8
+ xor c
+ ld (de),a
+sp_same: inc e
  inc l
  inc l
  ld a,e
