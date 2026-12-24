@@ -1,0 +1,11 @@
+*.nes
+*.gb
+*.gbc
+*.sav
+*.srm
+*.bps
+*.ips
+*.png
+*.zip
+build/
+__pycache__/
