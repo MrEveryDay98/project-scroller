@@ -5,7 +5,8 @@ from discover import DISPATCH, SWAP, SWAP_SAVED, SWAP_ZERO, RAM_AT, RAM_LEN, HOP
 from translate import translate, operand, address, nz, h, place, FC, FZ, FN, FV, TA
 
 SETCHR, SETCTRL = 0xFFB1, 0xFF9D
-NATIVE = {SWAP: "swapprg", SWAP_SAVED: "swapsaved", SWAP_ZERO: "swapzero", SETCHR: "swapchr", SETCTRL: "setctrl"}
+PADS = 0xD367
+NATIVE = {PADS: "readpads", SWAP: "swapprg", SWAP_SAVED: "swapsaved", SWAP_ZERO: "swapzero", SETCHR: "swapchr", SETCTRL: "setctrl"}
 CC = {"BCC": ("C", 0), "BCS": ("C", 1), "BNE": ("Z", 0), "BEQ": ("Z", 1), "BPL": ("N", 0), "BMI": ("N", 1), "BVC": ("V", 0), "BVS": ("V", 1)}
 DEF = {**{n: "NZ" for n in "LDA LDX LDY TAX TAY TXA TYA INX INY DEX DEY AND ORA EOR INC DEC PLA".split()},
        **{n: "NZC" for n in "CMP CPX CPY ASL LSR ROL ROR PLP".split()}, "ADC": "NZCV", "SBC": "NZCV", "BIT": "NZV",
@@ -60,22 +61,43 @@ def step(name, live):
     return (live - set(DEF.get(name, ""))) | set(USE.get(name, ""))
 
 
-def liveness(B):
-    """Which 6502 flags are still wanted at the start of each block."""
-    into, back = {k: frozenset() for k in B}, defaultdict(set)
+def liveness(B, drops):
+    """Which 6502 flags are wanted at the start of each block, and after each block that returns."""
+    everything = frozenset("NZC")
+    back = defaultdict(set)
     for k, x in B.items():
         for j in x.jumps + x.calls: back[j].add(k)
-    returns = frozenset(); again = True
-    while again:
-        again = False; work = set(B)
-        while work:
-            k = work.pop(); x = B[k]
-            live = set(returns) if x.ret else set()
-            for j in x.jumps + x.calls: live |= into[j]
-            for _, i in reversed(x.ins): live = step(i[0], live)
-            if frozenset(live) != into[k]: into[k] = frozenset(live); work |= back[k]
-        r = frozenset(f for x in B.values() if x.ins[-1][1][0] == "JSR" and x.jumps for j in x.jumps for f in into[j])
-        if r != returns: returns = r; again = True
+
+    def reach(start):
+        seen, todo = set(start), list(start)
+        while todo:
+            for j in B[todo.pop()].jumps:
+                if j not in seen: seen.add(j); todo.append(j)
+        return seen
+    # a routine that throws its return address away returns to someone else, who may want any flag
+    loose = {k for k in reach([k for k, x in B.items() if any((k[0], a) in drops for a, _ in x.ins)]) if B[k].ret}
+    after, owner = defaultdict(set), defaultdict(set)          # routine: blocks its callers go on with; returning block: routines
+    for x in B.values():
+        for c in x.calls: after[c] |= set(x.jumps)
+    for r in list(after):
+        for k in reach([r]):
+            if B[k].ret: owner[k].add(r)
+    waits = defaultdict(set)                                   # block after a call: blocks that return to it
+    for k, rs in owner.items():
+        for r in rs:
+            for j in after[r]: waits[j].add(k)
+    into = {k: frozenset() for k in B}; returns = {}
+
+    def ret_live(k):
+        if k in loose or not owner[k]: return everything
+        return frozenset(f for r in owner[k] for j in after[r] for f in into[j])
+    work = set(B)
+    while work:
+        k = work.pop(); x = B[k]; live = set()
+        if x.ret: live |= returns.setdefault(k, frozenset()) | ret_live(k); returns[k] = frozenset(live)
+        for j in x.jumps + x.calls: live |= into[j]
+        for _, i in reversed(x.ins): live = step(i[0], live)
+        if frozenset(live) != into[k]: into[k] = frozenset(live); work |= back[k] | waits[k]
     return into, returns
 
 
@@ -93,7 +115,7 @@ class Emitter:
         self.junk = []                                        # guessed paths that turned out not to be code
 
     def out_live(self, x):
-        live = set(self.returns) if x.ret else set()
+        live = set(self.returns.get(x.key, ()))
         for j in x.jumps + x.calls: live |= self.into[j]
         return live
 
@@ -307,13 +329,20 @@ def groups(B, tied):
                         j = st.pop(); on.discard(j); comp[j] = count
                         if j == k: break
                     count += 1
-    parent = list(range(count))
+    parent = list(range(count)); size = [0] * count
+    for k, x in B.items(): size[comp[k]] += 4 * len(x.ins)
 
     def top(x):
         while parent[x] != x: parent[x] = parent[parent[x]]; x = parent[x]
         return x
-    for k, j in tied: parent[top(comp[k])] = top(comp[j])
-    # keep a block with the one it falls into, or jumps to nearby, when both come from the same NES bank
+    def join(k, j):
+        p, q = top(comp[k]), top(comp[j])
+        if p != q: parent[p] = q; size[q] += size[p]
+    for k, j in tied: join(k, j)
+    for k, x in sorted(B.items()):                            # and, up to a limit, blocks that lead into each other
+        if x.ins[-1][1][0] in ("JMP", "RTS", "RTI", "BRK") or x.ins[-1][1][0] == "JSR" and x.ins[-1][1][2] in DISPATCH: continue
+        for j in x.jumps:
+            if j[0] == k[0] and size[top(comp[k])] + size[top(comp[j])] < 0x1000: join(k, j)
     out = defaultdict(list)
     for k in B: out[top(comp[k])].append(k)
     return [sorted(v) for v in out.values()]

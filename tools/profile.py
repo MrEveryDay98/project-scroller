@@ -1,0 +1,30 @@
+"""Where the time of a frame goes, in processor cycles: profile.py ROM FRAMES "script to get there" """
+import sys, json, collections
+from pyboy import PyBoy
+rom, frames, script = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+N = json.load(open(rom + ".json"))["names"]; pb = PyBoy(rom, window="null", sound_emulated=True, cgb=True); pb.set_emulation_speed(0); m = pb.memory
+KEY = dict(A="a", B="b", s="select", S="start", U="up", D="down", L="left", R="right")
+def play(part):
+    n, _, keys = part.partition(":")
+    for k in keys: pb.button_press(KEY[k])
+    pb.tick(int(n), False)
+    for k in keys: pb.button_release(KEY[k])
+for p in script.split(): play(p)
+time, count, last = collections.Counter(), collections.Counter(), [None, 0]
+def cb(k):
+    t = m[0xFF44] * 228                                     # by screen line: coarse, but fair over many frames
+    if last[0]: time[last[0]] += (t - last[1]) % (154 * 228)
+    count[k] += 1; last[:] = [k, t]
+places = {}
+for k, v in N.items():
+    if k.startswith("A_L"): places.setdefault((N["B_" + k[2:]] if v >= 0x4000 else 0, v), k[2:])
+    elif k[0].islower() and v < 0x4000 and k not in ("hud_table", "colours"): places.setdefault((0, v), k)
+for (b, v), k in places.items(): pb.hook_register(b, v, cb, k)
+before = m[0xCAF8]; pb.tick(frames, False); ran = (m[0xCAF8] - before) & 255
+print(f"{ran} game frames in {frames}; cycles per game frame:")
+whole = sum(time.values()); group = collections.Counter()
+for k, v in time.items(): group["translated" if k[0] == "L" else "runtime"] += v
+print({k: v // max(ran, 1) for k, v in group.items()})
+for k, v in time.most_common(34): print(f"  {k:12} {v // max(ran, 1):6} cycles, {count[k] / max(ran, 1):6.1f} times")
+if len(sys.argv) > 4:                                          # the busiest routines of NES bank 7, for hot.py
+    print("HOT =", sorted({int(k[3:], 16) for k, v in count.items() if k.startswith("L7_") and v >= 2 * ran and k[3:] not in ("C010", "C017")}))

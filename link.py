@@ -9,7 +9,9 @@ import runtime
 from translate import HELPERS
 
 NAME = re.compile(r"\b(L\d_[0-9A-F]{4}|P_[0-9A-F]{4})\b")
-ENDS = 0x3E00
+HOT = set()                                                  # filled from hot.py: routines used in every frame
+try: from hot import HOT
+except ImportError: pass
 
 
 class Bank:
@@ -36,7 +38,7 @@ def merge(ranges):
 
 def build(nes):
     prg, chr_ = nes[16:0x20010], nes[0x20010:0x40010]
-    code = find(prg); B = blocks(code); into, returns = liveness(B); _, drops, tied = stack(B)
+    code = find(prg); B = blocks(code); _, drops, tied = stack(B); into, returns = liveness(B, drops)
     code.covered = {(b, a + n) for (b, a) in code.sure for n in range(code.ins[b, a][3])}
     em = Emitter(code, B, into, returns); em.drops, em.by_bank = drops, defaultdict(set)
 
@@ -57,7 +59,7 @@ def build(nes):
     for g in groups(B, tied):
         t, wanted, disp = text(g)
         size = len(assemble(t, 0x4000, dummy(t))[0]) + sum(3 * len(d[2]) for d in disp)
-        parts.append((g, size, wanted, sum(len(callers[k]) for k in g)))
+        parts.append((g, size, wanted, sum(len(callers[k]) for k in g) + (1000 if any(k[1] in HOT for k in g) else 0)))
     rt = runtime.SOURCE + HELPERS
     hud = "hud_table: " + "\n".join(f"db {x},{n}" for x, n in runtime.hud_table())
     col = colours(range(64)); hud += "\ncolours: " + "\n".join("db " + ",".join(str(v) for v in col[i:i + 16]) for i in range(0, 128, 16))

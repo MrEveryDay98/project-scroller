@@ -358,6 +358,14 @@ r4016: push af
  ld l,a
  pop af
  ret
+readpads: ld a,1
+ call w4016
+ ldh a,($9E)
+ ld ($C0F5),a
+ xor a
+ ld ($C0F6),a
+ ld c,a
+ ret
 w4016: push af
  and 1
  jr z,w4016_done
@@ -413,20 +421,7 @@ wapu: ret
 w2000: ldh ($8F),a
  ldh ($8C),a
  ret
-w2001: push af
- ldh ($8E),a
- and $18
- ld h,1
- jr z,w2001_a
- ld h,0
-w2001_a: ldh a,($A1)
- cp h
- jr z,w2001_b
- ld a,h
- ldh ($A1),a
- ld a,1
- ldh ($96),a
-w2001_b: pop af
+w2001: ldh ($8E),a
  ret
 w2005: push af
  ldh a,($92)
@@ -791,6 +786,22 @@ vb_nopal: ldh a,($4F)
 vb_nocol: call hud_cells
  pop af
  ldh ($4F),a
+ ldh a,($8D)
+ and a
+ jr nz,vb_shown
+ ldh a,($8E)
+ and $18
+ ld b,1
+ jr z,vb_blank
+ dec b
+vb_blank: ldh a,($A1)
+ cp b
+ jr z,vb_shown
+ ld a,b
+ ldh ($A1),a
+ ld a,1
+ ldh ($96),a
+vb_shown:
  ldh a,($96)
  cp 1
  call z,convert
@@ -1050,14 +1061,17 @@ fe_sprites: ld hl,$C200
  and $10
  jr z,sp_rest
  ld c,64
-sp1: ldh a,($98)
- and a
- ld a,(hl)
- jr z,sp2
- cp 32
- jr c,sp_skip
-sp2: cp $EF
+sp1: ld a,(hl)
+ cp $EF
  jr nc,sp_skip
+ cp 32
+ jr nc,sp2
+ ld b,a
+ ldh a,($98)
+ and a
+ jr nz,sp_skip
+ ld a,b
+sp2:
  add a,17
  ld b,a
  ldh a,($9A)
@@ -1125,7 +1139,6 @@ sp_off: dec l
  dec l
  dec l
 sp_skip: ld a,l
- and $FC
  add a,4
  ld l,a
  dec c
