@@ -1,7 +1,8 @@
 """The NES's sound registers played on the Game Boy: the game's own sound program writes them, wapu keeps them at
 $CA88-$CA9F, and once in every update cold_sound sets the Game Boy's channels to match.
 
-Two pulse channels, the triangle (as a wave) and noise are translated; the NES's sampled sounds are left out."""
+Two pulse channels, the triangle (as a wave) and noise are translated here, the recorded sounds in samples.py."""
+import samples
 LENGTH = [10, 254, 20, 2, 40, 4, 80, 6, 160, 8, 60, 10, 14, 12, 26, 14, 12, 16, 24, 18, 48, 20, 96, 22, 192, 24, 72, 26, 16, 28, 32, 30]
 NOISE = [4, 8, 16, 32, 64, 96, 128, 160, 202, 254, 380, 508, 762, 1016, 2034, 4068]
 CLOCK = 1789773
@@ -193,6 +194,9 @@ def pulse(n):
 
 
 CODE = "cold_sound:" + pulse(1) + pulse(2) + """
+ ldh a,($C6)
+ and a
+ jr nz,tri_done
  ld a,($CA9D)
  bit 2,a
  jr z,tri_mute
@@ -248,6 +252,9 @@ tri_tune: ld a,e
  jr tri_done
 tri_start: ld a,1
  ld ($CAB1),a
+ ld a,($CAC6)
+ and a
+ call nz,snd_triangle
  ld a,$80
  ldh ($FF1A),a
  ld a,$20
@@ -317,7 +324,7 @@ noi_mute: xor a
  ldh ($FF21),a
 noi_done: xor a
  ld ($CAC0),a
- ret
+""" + samples.CONTROL + """
 snd_length: rrca
  rrca
  rrca
@@ -383,6 +390,9 @@ snd_start: ld a,$80
  xor a
  ldh ($FF10),a
  ldh ($FF1A),a
+snd_triangle: xor a
+ ldh ($FF1A),a
+ ld ($CAC6),a
  ld hl,snd_wave
  ld c,$30
 ss1: ld a,(hl+)

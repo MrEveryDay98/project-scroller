@@ -16,11 +16,13 @@ first row of 60, $B9 its second byte follows. $BA someone is talking. $BC/$BB ba
 second half, $BD/$BE those of bank 7. $BF a window is open, being
 opened or closed: the scene behind it stays as it is. $C0 updates until a new picture is shown, $C1 the
 game's mode before. $C3 end of the
-other sprite list. A boss's life, sprites with tile $6E at x 16, goes to the left edge of the screen. $D0-$D7 what is on the screen, taken over at once when an update has ended (show): split, scroll,
+other sprite list, $C4-$C6 the recorded sound that plays (samples.py; its timer may interrupt everything except the
+loading of graphics, so $86 is always set before the bank is changed for longer). A boss's life, sprites with tile $6E at x 16, goes to the left edge of the screen. $D0-$D7 what is on the screen, taken over at once when an update has ended (show): split, scroll,
 menu, title, talking, camera, page of the sprites; $D8 page for the next. Work memory: $C800 and $C900 sprites, $CA00 NES palette, $CA20 its colours, bank 2 at $D000
 the two NES screens."""
 
-SOURCE = """
+import samples
+SOURCE = samples.TIMER + """
 start: di
  ld a,COLDBANK
  ld ($2000),a
@@ -964,7 +966,7 @@ copyrow: ld c,a
 copyrow_at:
  ldh a,($FF)
  push af
- and 2
+ and 6
  ldh ($FF),a
  ld d,$D0
  ld a,c
@@ -1336,7 +1338,7 @@ vb_scrolled: ldh a,($A5)
  call vb_palette
  ld c,$6A
  call vb_palette
-vb_nopal: ld a,2
+vb_nopal: ld a,6
  ldh ($FF),a
  ei
  ldh a,($4F)
@@ -1414,7 +1416,7 @@ vb_again: ld a,($CAF8)
  inc a
  ld ($CAF8),a
  di
- ld a,3
+ ld a,7
  ldh ($FF),a
  ld bc,0
  ld de,0
@@ -1439,7 +1441,7 @@ vb_done: call pop_state
  xor a
  ldh ($8D),a
 vb_end: di
- ld a,3
+ ld a,7
  ldh ($FF),a
  pop hl
  pop de
@@ -1735,7 +1737,7 @@ finish: ldh a,($B1)
  ret z
  ldh a,($FF)
  push af
- ld a,2
+ ld a,6
  ldh ($FF),a
  ldh a,($4F)
  push af
@@ -2363,7 +2365,7 @@ refresh: ldh a,($4F)
  ldh ($4F),a
  dec a
  ldh ($A3),a
- ld a,2
+ ld a,6
  ldh ($FF),a
  ld b,32
 rf1: push bc
@@ -2375,7 +2377,7 @@ rf1: push bc
  pop bc
  dec b
  jr nz,rf1
- ld a,3
+ ld a,7
  ldh ($FF),a
  pop af
  ldh ($4F),a
@@ -2538,7 +2540,7 @@ looks4: ld (hl),a
  ldh ($41),a
  ld a,$97
  ldh ($40),a
- ld a,3
+ ld a,7
  ldh ($FF),a
  call snd_start
  ld a,1

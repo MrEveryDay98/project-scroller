@@ -12,6 +12,7 @@ import layouts
 import sound
 import narrow
 import menu
+import samples
 from options import Options
 from translate import HELPERS
 
@@ -123,7 +124,7 @@ def build(nes, folder=None):
     if not options.names: rt = rt.replace(" jp nz,to_options\n", "")
     hud = "hud_table: " + "\n".join(f"db {x},{n}" for x, n in runtime.hud_table())
     col = colours(range(64)); hud += "\ncolours: " + "\n".join("db " + ",".join(str(v) for v in col[i:i + 16]) for i in range(0, 128, 16))
-    cold_data = "\ndigits: " + "\n".join("db " + ",".join(map(str, runtime.digits()[i:i + 8])) for i in range(0, 136, 8))
+    recorded, sample_table = samples.build(code.prg); cold_data = "\n" + sample_table + "\ndigits: " + "\n".join("db " + ",".join(map(str, runtime.digits()[i:i + 8])) for i in range(0, 136, 8))
     rt_size = len(assemble(rt + hud, 0x150, dummy(rt + hud))[0])
     room = 0x4000 - 0x150 - rt_size + 0x20                                 # short jumps make up for the stubs
     banks, zero = place(parts, tables, room); zero.start, zero.limit = 0x150, room
@@ -139,7 +140,7 @@ def build(nes, folder=None):
                 if x not in halves[half]: halves[half].append(x)
                 row.append(raw + halves[half].index(x))
             records.append((gs, row))
-    vec = raw + max(map(len, halves)); cold = vec + 8; patch, opt, gfx = cold + 1, cold + 2, cold + 3
+    vec = raw + max(map(len, halves)); cold = vec + 8; patch, opt, smp, gfx = cold + 1, cold + 2, cold + 3, cold + 4
     gs, number, sets = options.graphics(); pages = []
     for x in sets:
         for n in range(16):
@@ -147,7 +148,7 @@ def build(nes, folder=None):
     for n in range(16): records.append((gs, [pages.index(sets[s][n * 8192:(n + 1) * 8192]) for s in number.values()]))
     records.append((gs, [0x28 + s for s in number.values()]))
     entry = {"ENTRY_NMI": (7, prg[0x1FFFA] | prg[0x1FFFB] << 8), "ENTRY_RESET": (7, prg[0x1FFFC] | prg[0x1FFFD] << 8)}
-    names = {"CHRBANK": gfx, "VECBANK": vec, "PATCHBANK": patch, "COLDBANK": cold, "OPTBANK": opt, "LAYOUT_HI": 0x60, "FONT_HI": 0x70, "FARRET_LO": 0, "FARRET_HI": 0}
+    names = {"CHRBANK": gfx, "VECBANK": vec, "PATCHBANK": patch, "COLDBANK": cold, "OPTBANK": opt, "SAMPLEBANK": smp, "LAYOUT_HI": 0x60, "FONT_HI": 0x70, "FARRET_LO": 0, "FARRET_HI": 0}
 
     def compose(bank):
         t, wanted, disp = text(bank.blocks); has = set(bank.blocks); by = {label(k): k for k in B}
@@ -242,7 +243,7 @@ def build(nes, folder=None):
     for n, x in enumerate(tiles): put(gfx + n // 2, n % 2 * 0x2000, x)
     t = menu.source(options, records, chr_); frozen, _ = assemble(t, 0x4000, {"start": names["start"]})
     if len(frozen) > 0x4000: raise ValueError("the bank of the options is too full")
-    put(opt, 0, frozen)
+    put(opt, 0, frozen); put(smp, 0, recorded)
     # one bank for each NES bank: at the place of a jump target, the bank and address of its translation
     # targets less than three bytes apart: the first is marked $FE and found in a list at the start of the bank
     targets = sorted(k for k in code.vectors if k in B); close = defaultdict(bytearray)
@@ -268,7 +269,7 @@ def build(nes, folder=None):
     if len(index + few) > 0x3000: raise ValueError("the lists of tiles to change are too long")
     put(patch, 0x1000, index + few)
     jp = lambda n: b"\xC3" + names[n].to_bytes(2, "little")
-    rom[0x38:0x3B] = jp("crash"); rom[0x40:0x43] = jp("vblank"); rom[0x48:0x4B] = jp("stat")
+    rom[0x38:0x3B] = jp("crash"); rom[0x40:0x43] = jp("vblank"); rom[0x48:0x4B] = jp("stat"); rom[0x50:0x53] = jp("timer")
     rom[0x100:0x104] = b"\x00" + jp("start"); rom[0x104:0x150] = bytes(0x4C)
     rom[0x134:0x13C] = b"SCROLLER"; rom[0x143], rom[0x147], rom[0x148], rom[0x149] = 0xC0, 0x1B, 6, 2
     x = 0

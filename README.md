@@ -3,7 +3,7 @@
 A Python program that converts the user's own NES ROM of a side-scrolling adventure, with a fan patch
 applied, into a Game Boy Color ROM. Early work: menus, sound, the first area, the
 overworld, fights, levelling up, dying and saving run. Fights run at full speed, but new areas load
-more slowly than on the NES, and sampled sounds are left out. Towns, houses, conversations, caves and palace rooms match the NES in the stretches tested, the first
+more slowly than on the NES. Towns, houses, conversations, caves and palace rooms match the NES in the stretches tested, the first
 palace's boss from start to finish. Every palace room loads and runs for a while. The last two bosses, a whole game and a
 real Game Boy are not tested yet.
 
@@ -24,6 +24,7 @@ This is an unofficial fan project, not connected with Nintendo.
   the linker can keep them in one bank (`tools/count_calls.py`, `tools/costs.py`, `tools/far_calls.py`)
 - `narrow.py`: draws the opening story in narrower letters, made from the game's own font
 - `sound.py`: plays the NES's sound commands on the Game Boy's channels
+- `samples.py`: converts the NES's recorded sounds for the wave channel and plays them
 - `link.py`: packs it all into a 2 MB ROM
 - `asm.py`, `nescolors.py`: from [project-seasonal](https://github.com/MrEveryDay98/project-seasonal)
 - `tools/`: checks, and tools for finding faults

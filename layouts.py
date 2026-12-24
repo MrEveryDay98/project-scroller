@@ -155,12 +155,12 @@ ch_wait: ldh a,($44)
  sub 17
  cp 100
  jr nc,ch_wait
- ld a,2
+ ld a,6
  ldh ($FF),a
  pop af
  push af
  call cold_row
- ld a,3
+ ld a,7
  ldh ($FF),a
  pop af
  inc a
@@ -168,7 +168,7 @@ ch_wait: ldh a,($44)
  jr nz,ch_rows
  pop af
  ldh ($4F),a
- ld a,3
+ ld a,7
  ldh ($FF),a
  ret
 cold_refresh: ldh a,($B1)
@@ -179,7 +179,7 @@ cold_refresh: ldh a,($B1)
 rf_open: ldh a,($BF)
  cp b
  ret nc
- ld a,2
+ ld a,6
  ldh ($FF),a
  ldh a,($B2)
  call cold_row
