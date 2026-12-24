@@ -2308,7 +2308,7 @@ fe_inside: ldh ($9A),a
  call nz,to_narrow
  jr fe_sprites
  jr fe_window
-framing: db 16,24,56,56,48,72,48,44,48,56,48,84,32,56
+framing: db 16,24,56,56,48,72,48,43,48,56,48,84,32,56
 title_rows: ldh a,($B6)
  ld h,a
  xor a

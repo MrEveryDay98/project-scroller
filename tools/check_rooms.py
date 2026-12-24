@@ -15,11 +15,13 @@ if os.path.exists(rom + ".ram"): os.remove(rom + ".ram")
 y, x = (0x29, 0x30) if code < 4 else (0x20, 0x3E); go = Player(rom); pb, m = go.pb, go.m; go.play(PALACE + f" 300:R 90 poke:73={y:X},74={x - 1:X}")
 place = next(i for i in range(63) if m[0xAA00 + i] & 0x7F == y and m[0xAA3F + i] & 0x3F == x); before = io.BytesIO(); pb.save_state(before)
 GEAR = {**{a: 1 for a in (*range(0x77B, 0x783), *range(0x785, 0x78D))}, 0x777: 8, 0x778: 8, 0x779: 8, 0x784: 8, 0x783: 8, 0x782: 1, 0x796: 0x14, 0x794: 0}
-KEEP = {0x774: 0xFF, 0x773: 0xFF}; nes = None; calm = 0; here = None; n = bad = 0; faults = []; held = set(); total = wrong = 0
+KEEP = {0x774: 0xFF, 0x773: 0xFF}; nes = None; calm = 0; here = None; n = bad = 0; shown = None; faults = []; held = set(); total = wrong = 0
 
 
 def update(_):
-    global nes, calm, here, n, bad
+    global nes, calm, here, n, bad, shown
+    if m[0xCAF8] == shown: return                              # an interrupt came at this very place, and it is reached twice
+    shown = m[0xCAF8]
     now = m[0xC736], m[0xC561]; calm = 12 if now != here or m[0xFFA1] else max(0, calm - 1); here = now
     ram, sram = bytes(m[0xC000:0xC800]), bytes(m[0xA000:0xC000])
     if calm: nes = None

@@ -1300,6 +1300,8 @@ pc_ready: ld a,($CBF0)
  inc a
 pc_flag: ld ($CBFC),a
 pc_figures: call flair_colours
+ call pause_dim
+ jp soften
 pause_dim: ld a,($CBF2)
  and a
  ret z

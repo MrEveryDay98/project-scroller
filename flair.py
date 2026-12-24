@@ -1,7 +1,10 @@
-"""Moving water, colours of their own for some figures, and a fade when a place appears.
+"""Moving water, colours of their own for some figures, a fade when a place appears, and flashes that glide.
 
 The code sits in the bank of the pause menu (pause.py). flair at $4015 runs at the end of every update; flair_colours is part
 of pause_colours. Only the schemes ORACLE and DX have these things (the fade is for all): the others keep to the NES.
+
+soften goes half of the way from the colours in sight to the new ones, and asks for another turn until it is there. The
+colours in sight are at $D000 in work memory bank 5; $CE3C another turn is needed, $CE3D they are valid.
 
 The waves are shapes made here, not the game's. The game changes the graphics bank to make its water flicker; the lists of
 tiles that differ (link.py) have the water last, so that it can be left out while $CE37 is 1.
@@ -105,6 +108,123 @@ fw2: ldh a,($41)
  jr nz,fw1
  xor a
  ldh ($4F),a
+ ret
+soften: xor a
+ ld ($CE3C),a
+ ld a,(SCHEME)
+ cp 2
+ jr nc,so_hard
+ ld a,($CBF2)
+ ld b,a
+ ld a,($CBF0)
+ or b
+ ld b,a
+ ld a,($CE34)
+ or b
+ jr nz,so_hard
+ ld a,($C736)
+ cp $0B
+ jr z,so_soft
+so_hard: xor a
+ ld ($CE3D),a
+ ret
+so_soft: ldh a,($70)
+ push af
+ ld a,5
+ ldh ($70),a
+ ld hl,$CA20
+ ld de,$D000
+ ld a,($CE3D)
+ and a
+ ld a,1
+ ld ($CE3D),a
+ ld b,32
+ jr nz,so_one
+ ld b,64
+so_copy: ld a,(hl+)
+ ld (de),a
+ inc e
+ dec b
+ jr nz,so_copy
+ jr so_end
+so_one: push bc
+ ld a,(de)
+ ld c,a
+ inc e
+ ld a,(de)
+ ld b,a
+ dec e
+ ld a,(hl)
+ cp c
+ jr nz,so_mix
+ inc hl
+ ld a,(hl)
+ dec hl
+ cp b
+ jr nz,so_mix
+ inc hl
+ inc hl
+ inc e
+ inc e
+ jr so_next
+so_mix: push de
+ push bc
+ ld a,(hl+)
+ ld e,a
+ ld a,(hl-)
+ ld d,a
+ srl b
+ rr c
+ ld a,b
+ and $3D
+ ld b,a
+ ld a,c
+ and $EF
+ ld c,a
+ srl d
+ rr e
+ ld a,d
+ and $3D
+ ld d,a
+ ld a,e
+ and $EF
+ add a,c
+ ld c,a
+ ld a,d
+ adc a,b
+ ld b,a
+ pop de
+ ld a,c
+ cp e
+ jr nz,so_more
+ ld a,b
+ cp d
+ jr nz,so_more
+ ld a,(hl+)
+ ld c,a
+ ld a,(hl-)
+ ld b,a
+ jr so_put
+so_more: ld a,1
+ ld ($CE3C),a
+so_put: pop de
+ ld a,c
+ ld (de),a
+ ld (hl+),a
+ inc e
+ ld a,b
+ ld (de),a
+ ld (hl+),a
+ inc e
+so_next: pop bc
+ dec b
+ jr nz,so_one
+so_end: pop af
+ ldh ($70),a
+ ld a,($CE3C)
+ and a
+ ret z
+ ldh ($96),a
  ret
 flair_colours: ld a,(SCHEME)
  cp 2
