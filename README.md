@@ -40,6 +40,7 @@ This is an unofficial fan project, not connected with Nintendo.
     WORK=build python3 tools/check_blocks.py patched.nes 0 1
     WORK=build python3 tools/check_blocks.py patched.nes 0 1 4 patches      # every setting of every option
     python3 tools/check_native.py patched.nes build/scroller.gbc build 1000
+    python3 tools/check_rooms.py patched.nes build/scroller.gbc build C 0 0 8 10     # rooms 0 to 7 of the first palaces, 10 seconds each
     python3 tools/check_settings.py patched.nes patches build/scroller.gbc build 0 12
     python3 tools/settings.py patched.nes patches build/scroller.gbc build/mix "TITLE=OLD"   # then compare mix.nes and mix.gbc
     python3 tools/check_state.py patched.nes build/scroller.gbc "300 10:S 60 10:S 60 10:A 20 10:S 60 10:S 300" "60:R 6:B 30"

@@ -177,7 +177,7 @@ def find(data):
         for back in range(4, 24):
             i = prg.ins(3, at - back)
             if i and i[:2] == ("LDA", "aby") and prg.byte(3, at - back + 3) == 0x85: a = i[2]
-        code.vectors |= {(3, x) for x in words(prg, 3, a, 13) if 0x8000 <= x < 0xC000 and code.valid(3, x)}
+        while a < at and 0x8000 <= (x := prg.word(3, a)) < 0xC000 and code.valid(3, x): code.vectors.add((3, x)); a += 2      # one for each kind of person
     code.vectors |= {(7, x) for x in words(prg, 7, 0xD5F1, 9) if x >= 0xC000 and prg.ins(7, x)}
     done = set()
     while True:

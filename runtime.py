@@ -86,6 +86,9 @@ farprg2: ldh a,($85)
  inc h
  jr far2
 dispatch: ld e,a
+ xor a
+ ldh ($80),a
+ ld a,e
  add a,a
  add a,e
  ld d,e
@@ -1617,7 +1620,9 @@ vb_scrolled: ldh a,($A5)
  ld c,$68
  ld a,$A0
  call vb_palette4
-vb_nopal: ld a,6
+vb_nopal: ldh a,($86)
+ ld ($2000),a
+ ld a,6
  ldh ($FF),a
  ei
  ldh a,($4F)
