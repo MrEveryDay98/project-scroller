@@ -2134,6 +2134,9 @@ fe_no_map: ld ($CE34),a
  ld a,($C524)
  and a
  jr z,fe_game
+ ld a,($C567)
+ and a
+ jr nz,fe_game
  ld a,($CE34)
  and a
  jr nz,fe_paused

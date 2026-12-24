@@ -14,12 +14,12 @@ BRIGHT = {0x00: (13, 13, 16), 0x10: (22, 22, 24), 0x30: W, 0x20: W, 0x0F: K, 0x0
           0x09: (2, 11, 3), 0x19: (4, 19, 4), 0x29: (18, 28, 6), 0x39: (26, 31, 16), 0x0A: (1, 11, 2), 0x1A: (4, 20, 6), 0x2A: (5, 23, 4), 0x3A: (20, 31, 18), 0x0B: (0, 11, 4), 0x1B: (2, 19, 9), 0x2B: (9, 28, 14),
           0x0C: (1, 8, 14), 0x1C: (2, 16, 21), 0x2C: (9, 24, 30), 0x3C: (22, 30, 31)}
 FIGURES = {0x07: (3, 1, 1), 0x37: (31, 23, 15), 0x2A: (4, 22, 3), 0x27: (31, 20, 7), 0x16: (30, 4, 3), 0x06: (13, 1, 1), 0x02: (2, 2, 15), 0x0C: (1, 5, 13)}      # sprites: darker outlines
-# squares of the map: 0 grass, 1 road and bridge, 2 places, 3 desert; of their own: 4 woods and swamp, 5 mountains, 6 water, 7 lava
+# squares of the map: 0 grass, 1 road and bridge, 2 places, 3 desert; of their own: 4 woods and swamp, 5 mountains, 6 water
 MAP = {"DX": [((8, 21, 4), W, (21, 30, 9), (13, 26, 5)), ((9, 5, 1), W, (31, 28, 16), (23, 12, 4)), (K, W, (31, 28, 16), (16, 16, 18)), ((24, 15, 6), (31, 31, 24), (31, 26, 15), (12, 22, 31)),
-              ((1, 9, 3), W, (15, 27, 7), (4, 19, 5)), ((9, 4, 1), W, (29, 21, 11), (21, 12, 5)), ((4, 12, 29), (27, 31, 31), (31, 26, 15), (11, 21, 31)), ((17, 1, 0), (31, 31, 20), (31, 21, 4), (31, 9, 2))],
+              ((1, 9, 3), W, (15, 27, 7), (4, 19, 5)), ((9, 4, 1), W, (29, 21, 11), (21, 12, 5)), ((4, 12, 29), (27, 31, 31), (31, 26, 15), (11, 21, 31))],
        "ORACLE": [((4, 15, 4), W, (13, 25, 5), (8, 20, 4)), ((8, 3, 2), W, (30, 23, 12), (20, 9, 4)), (K, W, (30, 23, 12), (13, 13, 16)), ((22, 12, 5), (31, 30, 20), (31, 23, 11), (6, 15, 30)),
-                  ((0, 6, 5), W, (10, 22, 5), (2, 14, 6)), ((7, 2, 3), (31, 29, 23), (26, 16, 9), (17, 8, 5)), ((2, 7, 23), (21, 29, 31), (31, 23, 11), (6, 15, 30)), ((14, 0, 2), (31, 30, 14), (31, 17, 3), (28, 5, 2))]}
-KINDS = {6: 4, 7: 4, 11: 5, 14: 5, 12: 6, 13: 6, 10: 7, 1: 2}                       # kind of square on the map: its palette
+                  ((0, 6, 5), W, (10, 22, 5), (2, 14, 6)), ((7, 2, 3), (31, 29, 23), (26, 16, 9), (17, 8, 5)), ((2, 7, 23), (21, 29, 31), (31, 23, 11), (6, 15, 30))]}
+KINDS = {6: 4, 7: 4, 11: 5, 14: 5, 12: 6, 13: 6, 1: 2}                       # kind of square on the map: its palette
 USUAL = bytes.fromhex("0F3029190F3028170F3028000F303621")                      # the map's palettes, when nothing flashes
 
 
@@ -48,7 +48,7 @@ pack = lambda cs: b"".join((r | g << 5 | b << 10).to_bytes(2, "little") for r, g
 def tables():
     """256 bytes a scheme: backgrounds, then sprites; and 64 bytes a scheme for the map, zeros where it has none."""
     lists = b"".join(pack(colour(s, c, f) for c in range(64)) for s in NAMES for f in (False, True))
-    return lists, b"".join(pack(sum(map(list, MAP[s]), [])) if s in MAP else bytes(64) for s in NAMES)
+    return lists, b"".join(pack(sum(map(list, MAP[s]), [])).ljust(64, b"\0") if s in MAP else bytes(64) for s in NAMES)
 
 
 def squares(prg):
