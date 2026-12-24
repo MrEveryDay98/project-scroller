@@ -219,7 +219,7 @@ md_set: ld ($CAFB),a
  ldh ($4F),a
  ld hl,$8000
  ld de,m_mark
- ld b,32
+ ld b,96
 md_mark: push bc
  di
 md_read: ldh a,($41)
@@ -231,7 +231,7 @@ md_read: ldh a,($41)
  ldh ($4F),a
  push hl
  ld a,l
- add a,$E0
+ add a,$A0
  ld l,a
  ld h,$97
  ld a,c
@@ -705,6 +705,20 @@ wa_off: pop bc
  ld d,0
  ret
 m_shades: ld b,a
+ and a
+ jr z,ms_open
+ ldh a,($D7)
+ ld h,a
+ ld l,0
+ ld c,10
+ms_hide: ld (hl),0
+ inc l
+ inc l
+ inc l
+ inc l
+ dec c
+ jr nz,ms_hide
+ms_open:
  ld a,(SCHEME)
  ld c,0
  sub 3
@@ -714,6 +728,7 @@ m_shades: ld b,a
  inc a
  ld c,a
 ms_known: ld a,c
+ push af
  add a,a
  add a,a
  ld c,a
@@ -751,8 +766,16 @@ ms_2: ldh a,($41)
  jr nz,ms_1
  ld a,$82
  ldh ($6A),a
- ld hl,m_figure
- ld b,6
+ pop af
+ rrca
+ rrca
+ rrca
+ ld l,a
+ ld h,0
+ ld de,m_figure
+ add hl,de
+ ld d,0
+ ld b,30
 ms_3: ld a,(hl+)
  ld c,a
  di
@@ -801,7 +824,88 @@ mt_show: ld (hl+),a
 mt_place: ld (hl+),a
  xor a
  ld (hl+),a
- ld (hl),a
+ ld (hl+),a
+ ld a,($CAFB)
+ cp 3
+ ret z
+ add a,a
+ ld e,a
+ ld d,0
+ push hl
+ ld hl,m_points
+ add hl,de
+ ld a,(hl+)
+ ld d,(hl)
+ ld e,a
+ pop hl
+ ld a,(de)
+ inc de
+ ld b,a
+mt_point: push bc
+ ld c,1
+ ld a,(de)
+ inc de
+ and a
+ jr z,mt_known
+ push hl
+ ld l,a
+ ld h,$AA
+ ld a,(hl)
+ pop hl
+ and $7F
+ ld c,a
+mt_known: ld a,(de)
+ inc de
+ push hl
+ push bc
+ ld b,a
+ ld a,($CAFB)
+ call m_part
+ ld a,l
+ add a,b
+ ld l,a
+ call m_seen
+ pop bc
+ pop hl
+ ld b,a
+ ld a,(de)
+ inc de
+ and b
+ jr z,mt_unknown
+ ld a,c
+ and a
+ jr z,mt_unknown
+ ld a,($CADD)
+ ld b,a
+ ld a,(de)
+ inc de
+ sub b
+ ld (hl+),a
+ ld a,(de)
+ inc de
+ ld (hl+),a
+ ld a,(de)
+ inc de
+ ld (hl+),a
+ ld a,($CBF1)
+ bit 4,a
+ ld a,(de)
+ jr z,mt_flash
+ ld a,3
+mt_flash: ld (hl+),a
+ inc de
+ jr mt_next
+mt_unknown: ld (hl),0
+ ld bc,4
+ add hl,bc
+ inc de
+ inc de
+ inc de
+ inc de
+mt_next: pop bc
+ dec b
+ jr nz,mt_point
+ ld d,0
  ret
 mt_on: push hl
  ld a,(hl)
@@ -828,9 +932,9 @@ m_close: ldh a,($D7)
  ld (hl),a
  ldh a,($4F)
  push af
- ld hl,$97E0
+ ld hl,$97A0
  ld de,$8000
- ld b,32
+ ld b,96
 mc_one: ld a,1
  ldh ($4F),a
  di
@@ -907,13 +1011,35 @@ mx_one: ld (hl+),a
 """
 
 
+MARKS = ["00222000 02111200 21133120 21333312 21333312 02133120 00211200 00022000",                      # the player
+         "00022000 00233200 02333320 23333332 02111120 02122120 02222220 00000000",                      # a town
+         "00222200 02333320 23333332 02222220 02322320 02322320 23333332 22222222"]                      # a palace
+HIDDEN = {2: [("town", 0x51, 0x3D, 49), ("palace", 0x66, 0x2D, 53)]}                                    # not on the map until found; the number of their place
+
+
+def places(prg, part):
+    """The towns and palaces of a part: how many, and for each the place that has to be found (0 for none), where it is among the seen
+    squares, its place as a sprite, tile and palette"""
+    found = []
+    for y, row in enumerate(grid(prg, part)):
+        for x, v in enumerate(row):
+            if v not in ("town", "palace"): continue
+            near = next((f for f in found if f[0] == v and f[2] == x and y + 30 - f[1] <= 2), None)       # one town has two squares, on both sides of a river
+            if near: found[found.index(near)] = v, (near[1] + y + 30) // 2, x, 0
+            else: found.append((v, y + 30, x, 0))
+    out = bytearray(); found += HIDDEN.get(part, [])
+    for v, y, x, number in found:
+        r = y - 30; out += bytes([number, (r >> 2) * 2 + (x >> 5), 1 << (x >> 2 & 7), r * 2 + 13 + 16 * (part == 1), x * 2 + 21, 4 if v == "palace" else 2, 2 if v == "palace" else 1])
+    return bytes([len(found)]) + bytes(out)
+
+
 def source(prg, chr_, scheme):
     """(code of the bank, 16 KB of tiles)"""
     db = lambda n, d: f"{n}:\n" + "\n".join("db " + ",".join(map(str, d[i:i + 16])) for i in range(0, len(d), 16))
     pics, parts, looks = bytearray(0x4000), bytearray(), []
     for part in range(3):
         tiles, rows, sets = picture(prg, part)
-        if len(tiles) > 254: raise ValueError("too many tiles for the map")
+        if len(tiles) > 250: raise ValueError("too many tiles for the map")
         pics[part * 0x1000:part * 0x1000 + 16 * len(tiles)] = b"".join(tiles); looks.append([[ORACLE[n] for n in s] for s in sets])
         for row in rows:
             for t, p in row: parts += bytes([t & 127, p | (t >> 7) << 3])
@@ -946,7 +1072,9 @@ def source(prg, chr_, scheme):
     schemes_ = [lambda c: c, lambda c: grey(c, [(1, 5, 2), (5, 11, 5), (15, 20, 3), (23, 28, 9)]), lambda c: grey(c, [(0, 0, 0), (31, 31, 31)])]
     pack = lambda c: (c[0] | c[1] << 5 | c[2] << 10).to_bytes(2, "little")
     colours = b"".join(pack(tuple(v * (4 - dark) // 4 for v in f(c))) for f in schemes_ for look in looks for dark in range(5) for s in look for c in s)
-    mark = draw(["00222000", "02111200", "21133120", "21333312", "21333312", "02133120", "00211200", "00022000"]) + bytes(16)
-    data = [db("m_rooms", rooms), "m_plans:\n" + "\n".join(f"dw m_plan{n}" for n in range(len(plans)))] + [db(f"m_plan{n}", p) for n, p in enumerate(plans)] + [db("m_parts", parts), db("m_colours", colours), db("m_mark", mark), db("m_figure", b"".join(map(pack, [(31, 31, 31), (0, 0, 0), (31, 5, 4)])))]
+    mark = b"".join(draw(rows.split()) + bytes(16) for rows in MARKS)
+    figures = [(31, 31, 31), (0, 0, 0), (31, 5, 4)], [(31, 31, 31), (0, 0, 0), (31, 31, 0)], [(31, 31, 31), (0, 0, 0), (31, 7, 30)], [(31, 31, 31), (0, 0, 0), (31, 31, 31)]        # the player, towns, palaces, a flash
+    figures = b"".join(b"".join(b"\0\0" * (n > 0) + b"".join(pack(f(c)) for c in s) for n, s in enumerate(figures)).ljust(32, b"\0") for f in schemes_)
+    data = [db("m_rooms", rooms), "m_plans:\n" + "\n".join(f"dw m_plan{n}" for n in range(len(plans)))] + [db(f"m_plan{n}", p) for n, p in enumerate(plans)] + [db("m_parts", parts), db("m_colours", colours), db("m_mark", mark), db("m_figure", figures)] + ["m_points: dw " + ",".join(f"m_points{n}" for n in range(3))] + [db(f"m_points{n}", places(prg, n)) for n in range(3)]
     import re
     return re.sub(r"\bjr\b", "jp", CODE).replace("SCHEME", str(scheme)) + "\n" + "\n".join(data), bytes(pics)
