@@ -124,8 +124,45 @@ ji_look: add a,VECBANK
  jr z,farsame
  inc a
  jp z,crash
+ inc a
+ jr z,ji_close
  ldh a,($86)
  jr farpush
+ji_close: push bc
+ ld a,($C00E)
+ ld b,a
+ ld a,($C00F)
+ ld c,a
+ cp $C0
+ ldh a,($85)
+ jr c,jc_bank
+ ld a,7
+jc_bank: add a,VECBANK
+ di
+ ld ($2000),a
+ ld hl,$4000
+jc_next: ld a,(hl+)
+ cp b
+ jr nz,jc_skip
+ ld a,(hl+)
+ cp c
+ jr z,jc_found
+ dec hl
+jc_skip: inc hl
+ inc hl
+ inc hl
+ inc hl
+ jr jc_next
+jc_found: pop bc
+ ld a,(hl+)
+ ld d,a
+ ld a,(hl+)
+ ld h,(hl)
+ ld l,a
+ ldh a,($86)
+ ld ($2000),a
+ ei
+ jp farjump
 prgzero: ldh ($87),a
  pop hl
  ldh a,($85)

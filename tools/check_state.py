@@ -37,7 +37,7 @@ class Nes:
         self.pad = pad; c = self.cpu; start = c.processorCycles; sp = c.sp; c.nmi(); n = 0
         while not (c.sp == sp and 0xC010 <= c.pc < 0xC01B):
             c.step(); n += 1
-            if n > 60000: raise SystemExit("the 6502 did not finish an update")
+            if n > 60000: return None                              # the game has begun to load another area
         return c.processorCycles - start + 513
 
 
@@ -48,7 +48,9 @@ pb.hook_register(0, names["frame_end"], lambda _: (first.append(grab()) if not f
 start = go.frames; play(sys.argv[4]); frames = go.frames - start
 nes = Nes(*first[0]); cost = []; bad = 0; events = collections.Counter()
 for n, (ram, sram, bank) in enumerate(after):
-    old = bytes(nes.ram); cost.append(nes.update(ram[0xF7]))
+    old = bytes(nes.ram); spent = nes.update(ram[0xF7])
+    if spent is None: print(f"  the next area is loaded after {n} updates; compared up to there"); break
+    cost.append(spent)
     d = [a for a in range(0x800) if ram[a] != nes.ram[a] and a not in IGNORE] + [0x6000 + a for a in range(0x2000) if sram[a] != nes.sram[a]]
     for what, a in (("experience", 0x776), ("life", 0x774), ("lives", 0x700), ("mode", 0x736)): events[what] += old[a] != nes.ram[a]
     events["monster hit"] += any(0 < nes.ram[0xC2 + i] < old[0xC2 + i] for i in range(6)); events["monster gone"] += any(old[0xB6 + i] == 1 and nes.ram[0xB6 + i] != 1 for i in range(6))

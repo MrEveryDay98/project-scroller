@@ -1,5 +1,6 @@
 """Drive a build with short scripts: "60:R" holds right for 60 frames, "20" waits, "fight" walks the overworld until a
-fight begins, "monsters:3" waits in a fight until that many are there (or 900 frames have passed), "save:FILE" and "load:FILE" keep the game's memory and put it back."""
+fight begins, "monsters:3" waits in a fight until that many are there (or 900 frames have passed), "poke:73=2D" sets a byte,
+"save:FILE" and "load:FILE" keep the game's memory and put it back."""
 import json
 from pyboy import PyBoy
 
@@ -31,6 +32,9 @@ class Player:
                 for _ in range(90):
                     if sum(m[0xC0B6 + i] == 1 for i in range(6)) >= int(keys): break
                     self.hold("", 10, draw)
+            elif n == "poke":                                  # poke:73=2D,74=1A sets bytes of the game's memory
+                for p in keys.split(","):
+                    a, v = (int(x, 16) for x in p.split("=")); m[a + (0xC000 if a < 0x800 else 0x4000)] = v
             elif n in ("load", "save"): self.memory(n, keys)      # at the start of an update, when nothing is half done
             else: self.hold(keys, int(n), draw)
 

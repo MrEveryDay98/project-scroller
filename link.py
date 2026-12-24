@@ -173,13 +173,16 @@ def build(nes):
         for y in range(8): tiles += bytes((chr_[i + y], chr_[i + 8 + y]))
     put(gfx, 0, tiles)
     # one bank for each NES bank: at the place of a jump target, the bank and address of its translation
-    used = {}
-    for k in sorted(code.vectors):
-        if k not in B: continue
+    # targets less than three bytes apart: the first is marked $FE and found in a list at the start of the bank
+    targets = sorted(k for k in code.vectors if k in B); close = defaultdict(bytearray)
+    for n, k in enumerate(targets):
         entry3 = bytes([where[k]]) + names["A_" + label(k)].to_bytes(2, "little"); at = k[1] & 0x3FFF
-        for n in range(3):
-            if used.setdefault((k[0], at + n), entry3[n]) != entry3[n]: raise ValueError(f"jump targets too close at {k[0]}:{k[1]:04X}")
-        put(vec + k[0], at, entry3)
+        if n + 1 < len(targets) and targets[n + 1][0] == k[0] and targets[n + 1][1] - k[1] < 3:
+            put(vec + k[0], at, b"\xFE"); close[k[0]] += k[1].to_bytes(2, "little") + entry3
+        else: put(vec + k[0], at, entry3)
+    for nes_bank, data in close.items():
+        if any(k[0] == nes_bank and (k[1] & 0x3FFF) < len(data) for k in targets): raise ValueError("no room for the list of close jump targets")
+        put(vec + nes_bank, 0, data)
     # graphics banks that are nearly alike: which tiles to change to get from one to the other
     few, index = bytearray(), bytearray()
     for a in range(16):

@@ -144,10 +144,10 @@ TABLES = [(b, 0x9100) for b in range(1, 6)] + [(4, 0xA600)]     # blocks that ho
 
 
 def pointer_targets(prg):
-    """Targets of the enemies' jump tables, which the game copies to $6D45, $6D8D and $6E65."""
+    """Targets of the enemies' jump tables, which the game copies to $6D00, $6D45, $6D8D, $6E65 and $6EC0."""
     out, c = set(), Code(prg)
     for b, src in TABLES:
-        for x in words(prg, b, src + 0x345, 36) + words(prg, b, src + 0x38D, 36) + words(prg, b, src + 0x465, 36):
+        for x in words(prg, b, src + 0x300, 12) + words(prg, b, src + 0x4C0, 10) + words(prg, b, src + 0x345, 36) + words(prg, b, src + 0x38D, 36) + words(prg, b, src + 0x465, 36):
             if 0xC000 <= x < 0xFFC0 and prg.ins(7, x) or 0x8000 <= x < 0xC000 and c.valid(b, x):
                 out.add((7 if x >= 0xC000 else b, x))
     return out
