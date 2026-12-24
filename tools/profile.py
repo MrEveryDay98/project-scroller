@@ -1,15 +1,8 @@
 """Where the time of a frame goes, in processor cycles: profile.py ROM FRAMES "script to get there" """
 import sys, json, collections
-from pyboy import PyBoy
+from player import Player
 rom, frames, script = sys.argv[1], int(sys.argv[2]), sys.argv[3]
-N = json.load(open(rom + ".json"))["names"]; pb = PyBoy(rom, window="null", sound_emulated=True, cgb=True); pb.set_emulation_speed(0); m = pb.memory
-KEY = dict(A="a", B="b", s="select", S="start", U="up", D="down", L="left", R="right")
-def play(part):
-    n, _, keys = part.partition(":")
-    for k in keys: pb.button_press(KEY[k])
-    pb.tick(int(n), False)
-    for k in keys: pb.button_release(KEY[k])
-for p in script.split(): play(p)
+N = json.load(open(rom + ".json"))["names"]; go = Player(rom); pb, m = go.pb, go.m; go.play(script)
 time, count, last = collections.Counter(), collections.Counter(), [None, 0]
 def cb(k):
     t = m[0xFF44] * 228                                     # by screen line: coarse, but fair over many frames

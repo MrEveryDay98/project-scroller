@@ -4,7 +4,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 from py65.devices.mpu6502 import MPU
 from pyboy import PyBoy
 from asm import assemble
-from translate import translate, HELPERS, FC, FZ, FN, FV
+from translate import translate as plain, expand, HELPERS, FC, FZ, FN, FV
+def translate(*a, **k): return expand(plain(*a, **k))
 SKIP = {"BRK", "RTI", "RTS", "JSR", "JMP", "TSX", "TXS", "PHP", "PLP", "PLA", "???"}
 OPS = [(i, *MPU.disassemble[i]) for i in range(256) if MPU.disassemble[i][0] not in SKIP]
 
@@ -111,7 +112,7 @@ log: push af
     bad = []
     for n, w in enumerate(want):
         g = [pb.memory[0xD000 + n * 9 + k] for k in range(9)]
-        g = (g[0], g[1], g[2], g[3], int(g[4] == 0), g[5] >> 7, g[6] >> 7, g[7], g[8])
+        g = (g[0], g[1], g[2], g[3] & 1, int(g[4] == 0), g[5] >> 7, g[6] >> 7, g[7], g[8])
         if g != w: bad.append((names[n], "want a,x,y,C,Z,N,V", w, "got", g))
     m = [i for i in range(0x800) if pb.memory[0xC000 + i] != mem[i]] + [0x6000 + i for i in range(0x200) if pb.memory[0xA000 + i] != mem[0x6000 + i]]
     pb.stop(save=False); return bad, m, {(o[1], o[2]) for o in order}

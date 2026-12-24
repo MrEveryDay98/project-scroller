@@ -1,8 +1,9 @@
 """Turn the code that discover.py found into banks of Game Boy code."""
+import re
 from collections import defaultdict
 from asm import assemble
 from discover import DISPATCH, SWAP, SWAP_SAVED, SWAP_ZERO, RAM_AT, RAM_LEN, HOPS
-from translate import translate, operand, address, nz, quick, h, place, FC, FZ, FN, FV, TA
+from translate import translate, operand, address, nz, quick, expand, HARMLESS, h, place, FC, FZ, FN, FV, TA
 
 SETCHR, SETCTRL = 0xFFB1, 0xFF9D
 PADS = 0xD367
@@ -11,11 +12,30 @@ CC = {"BCC": ("C", 0), "BCS": ("C", 1), "BNE": ("Z", 0), "BEQ": ("Z", 1), "BPL":
 DEF = {**{n: "NZ" for n in "LDA LDX LDY TAX TAY TXA TYA INX INY DEX DEY AND ORA EOR INC DEC PLA".split()},
        **{n: "NZC" for n in "CMP CPX CPY ASL LSR ROL ROR PLP".split()}, "ADC": "NZCV", "SBC": "NZCV", "BIT": "NZV",
        "CLC": "C", "SEC": "C", "CLV": "V"}
-USE = {**{n: f for n, (f, _) in CC.items()}, "ADC": "C", "SBC": "C", "ROL": "C", "ROR": "C", "PHP": "CZ"}
+USE = {**{n: f for n, (f, _) in CC.items()}, "ADC": "C", "SBC": "C", "ROL": "C", "ROR": "C", "PHP": "CZN"}
 CAPACITY = 0x3F80
 
 
 def label(k): return f"L{k[0]}_{k[1]:04X}"
+
+
+def reuse(lines):
+    """Leave out the working out of an address that hl still holds."""
+    out, held, n = [], None, 0
+    while n < len(lines):
+        line = lines[n]
+        if line.startswith("@zp"): held = None; out.append(line); n += 1; continue
+        if line.startswith("ld hl,"):
+            k = n + 1
+            while k < len(lines) and k < n + 3 and (lines[k].startswith("add hl,") or lines[k] == "ld h,$C0"): k += 1
+            place_ = tuple(lines[n:k])
+            if place_ != held: out += place_
+            held = place_; n = k; continue
+        if not HARMLESS.match(line):
+            reg = {"c": "bc", "e": "de"}.get(line[-1]) if re.match(r"(inc|dec) [ce]$", line) else {"c": "bc", "e": "de"}.get(line[3:4]) if re.match(r"ld [ce],", line) else None
+            if reg is None or held and any(reg in p for p in held): held = None
+        out.append(line); n += 1
+    return out
 
 
 class Block:
@@ -57,7 +77,8 @@ def blocks(code):
     return out
 
 
-def step(name, live):
+def step(name, live, arg=None):
+    if name == "JSR" and arg in DISPATCH: return set()             # the table jump sets every flag itself
     return (live - set(DEF.get(name, ""))) | set(USE.get(name, ""))
 
 
@@ -86,6 +107,28 @@ def liveness(B, drops):
     for k, rs in owner.items():
         for r in rs:
             for j in after[r]: waits[j].add(k)
+    # flags that can come through a routine untouched, from the start of each block to its return
+    through = {k: frozenset() for k in B}; again = True
+    while again:
+        again = False
+        for k, x in B.items():
+            t = set("NZCV") if x.ret else set()
+            for j in x.jumps: t |= through[j]
+            if x.calls:
+                t2 = set()
+                for j in x.calls: t2 |= through[j]
+                t &= t2
+            for _, i in x.ins: t -= set(DEF.get(i[0], ""))
+            if any((k[0], a) in drops for a, _ in x.ins): t = set("NZCV")
+            if frozenset(t) != through[k]: through[k] = frozenset(t); again = True
+
+    def flow(x):
+        """Flags wanted where the block ends."""
+        out = set()
+        for j in x.calls: out |= into[j]
+        keep = set("NZCV") if not x.calls else {f for j in x.calls for f in through[j]}
+        for j in x.jumps: out |= into[j] & keep
+        return out
     into = {k: frozenset() for k in B}; returns = {}
 
     def ret_live(k):
@@ -95,10 +138,10 @@ def liveness(B, drops):
     while work:
         k = work.pop(); x = B[k]; live = set()
         if x.ret: live |= returns.setdefault(k, frozenset()) | ret_live(k); returns[k] = frozenset(live)
-        for j in x.jumps + x.calls: live |= into[j]
-        for _, i in reversed(x.ins): live = step(i[0], live)
+        live |= flow(x)
+        for _, i in reversed(x.ins): live = step(i[0], live, i[2])
         if frozenset(live) != into[k]: into[k] = frozenset(live); work |= back[k] | waits[k]
-    return into, returns
+    return into, returns, {k: frozenset(flow(x)) for k, x in B.items()}
 
 
 HW_R = {0x2002: "r2002", 0x2007: "r2007", 0x4015: "r4015", 0x4016: "r4016", 0x4017: "r4017"}
@@ -110,14 +153,13 @@ def hardware(a): return a is not None and (0x2000 <= a < 0x4020)
 
 class Emitter:
     """Writes the code of one block; wanted = tables copied into the bank, {(NES bank, first address)}."""
-    def __init__(self, code, B, into, returns):
-        self.code, self.B, self.into, self.returns = code, B, into, returns
+    def __init__(self, code, B, into, returns, ends):
+        self.code, self.B, self.into, self.returns, self.ends = code, B, into, returns, ends
         self.junk = []                                        # guessed paths that turned out not to be code
 
     def out_live(self, x):
         live = set(self.returns.get(x.key, ()))
-        for j in x.jumps + x.calls: live |= self.into[j]
-        return live
+        return live | self.ends[x.key]
 
     def block(self, key, following):
         try: return self.whole(key, following)
@@ -127,16 +169,38 @@ class Emitter:
 
     def whole(self, key, following):
         x = self.B[key]; b = key[0]; after = [None] * len(x.ins); live = self.out_live(x)
-        for n in range(len(x.ins) - 1, -1, -1): after[n] = set(live); live = step(x.ins[n][1][0], live)
-        out, n, self.b = [label(key) + ":"], 0, b
+        for n in range(len(x.ins) - 1, -1, -1): after[n] = set(live); live = step(x.ins[n][1][0], live, x.ins[n][1][2])
+        self.direct = {}; self.b = b
+        SETS = {"LDA": "a", "TXA": "a", "TYA": "a", "AND": "a", "ORA": "a", "EOR": "a", "LDX": "c", "LDY": "e", "TAX": "c", "TAY": "e",
+                "INX": "c", "DEX": "c", "INY": "e", "DEY": "e", "PLA": "a"}
+        for n, (_, i) in enumerate(x.ins):
+            if i[0] in ("BNE", "BEQ", "BPL", "BMI") and not after[n] & set("NZ"):
+                d = n - 1
+                while d >= 0 and x.ins[d][1][0] in ("STA", "STX", "STY", "CLC", "SEC") and self.reach(x.ins[d][1]) is not None: d -= 1
+                if 0 <= d < n - 1 and x.ins[d][1][0] in SETS and not (x.ins[d][1][0] == "PLA" and (b, x.ins[d][0]) in self.drops):
+                    self.direct[n] = SETS[x.ins[d][1][0]]
+                    for k in range(d, n): after[k] = after[k] - set("NZ")
+        out, n = [label(key) + ":"], 0
+        shape = [i[0] for _, i in x.ins]                      # the loop that puts every sprite out of sight
+        if shape == ["STA", "INY", "INY", "INY", "INY", "BNE"] and x.ins[0][1][1:3] == ("aby", 0x200) and x.ins[-1][1][2] == key[1] and not after[-1] & set("NZ"):
+            nxt = (b, x.ins[-1][0] + 2)
+            return [label(key) + ":", "ld h,$C2", "ld l,e", f"H{b}_{key[1]:04X}: ld (hl),a", *["inc l"] * 4, f"jp nz,H{b}_{key[1]:04X}", "ld e,l"] + ([f"jp {label(nxt)}"] if nxt != following else [])
+        kept = self.chains(x, after)
         while n < len(x.ins):
             a, i = x.ins[n]
+            if n in kept:
+                lines, n = self.chain(x, n, kept[n], after); out += lines; continue
+            if n in self.direct:
+                r = self.direct[n]; f = CC[i[0]][0]
+                test = ([f"bit 7,{r}"], "nz") if f == "N" else (["and a"] if r == "a" else [f"inc {r}", f"dec {r}"], "z")
+                out += self.jump(self.branch(i[0], {f: test}), i, x); n += 1; continue
             used = self.pair(x, n, after) if n + 1 < len(x.ins) else None
             if used:
                 out += used[0]; n += used[1]; continue
             out += self.one(x, a, i, after[n]); n += 1
         save, load = f"ldh ({h(TA)}),a", f"ldh a,({h(TA)})"
         out = [o for n, o in enumerate(out) if not (n and o == load and out[n - 1] == save)]
+        out = expand(reuse(out))
         last = x.ins[-1][1]
         if last[0] in ("RTS", "RTI", "JMP", "BRK") or last[0] == "JSR" and (last[2] in DISPATCH or (b, x.ins[-1][0]) in self.code.moves): return out
         nxt = (b, x.ins[-1][0] + last[3])
@@ -168,7 +232,10 @@ class Emitter:
     def load(self, r, mode, arg):
         if mode == "imm": return [f"ld {r},${arg:02X}"]
         if mode in ("zpg", "abs") and r == "a" and arg < 0x8000 and not hardware(arg): return [f"ld a,({h(place(arg))})"]
+        if mode == "iny" and r == "a":
+            return [f"ld a,({h(0xC000 + arg)})", "ld l,a", f"ld a,({h(0xC000 + (arg + 1 & 255))})", "call rdinya"]
         f = self.fetch(mode, arg)
+        if r == "a" and f[0].startswith("@zp"): f[0] += " free"   # a is about to be loaded, so it can help
         return f[:-1] + [f"ld {r},(hl)"] if f[-1] == "ld l,(hl)" else f + [f"ld {r},l"]
 
     def alu(self, op, mode, arg):
@@ -188,6 +255,92 @@ class Emitter:
         return address(mode, arg) + [f"ld (hl),{r}"]
 
     # instructions
+
+    def reach(self, i):
+        """How an instruction gets at its operand: "" without touching the carry, "b" or "d" when it needs that
+        register to be 0 and destroys the carry, None when it cannot be part of a chain."""
+        name, mode, arg, _ = i
+        if mode in ("imp", "imm", "acc"): return ""
+        if mode in ("zpg", "abs"): return "" if arg < 0x8000 and not hardware(arg) else None
+        if mode in ("zpx", "zpy", "abx", "aby") and not hardware(arg) and not (self.b == 7 and 0x8000 <= arg < 0xC000):
+            if arg >= 0x8000 and name[:2] == "ST": return None
+            return "b" if mode[-1] == "x" else "d"
+        return None
+
+    def chains(self, x, after):
+        """{first: last}: instructions between which the carry need not be stored in memory."""
+        out = {}; ins = [i for _, i in x.ins]; shifts = ("ASL", "LSR", "ROL", "ROR"); self.parked = {}
+        for n, i in enumerate(ins):
+            name = i[0]
+            if name not in ("CLC", "SEC", "ADC", "SBC", "CMP", "CPX", "CPY", *shifts) or "C" not in after[n]: continue
+            if name in ("ADC", "SBC") and "V" in after[n] or name in ("CMP", "CPX", "CPY") and after[n] & set("NZ"): continue
+            if name in shifts and i[1] != "acc" and (after[n] & set("NZ") or self.reach(i) is None): continue
+            need = set(); m = n + 1
+            while m < len(ins):
+                j = ins[m]; r = self.reach(j) if j[1] != "rel" else ""
+                if j[0] in ("BCC", "BCS"):
+                    if "C" not in after[m] and len(need) < 2: out[n] = m; self.parked[n] = need
+                    break
+                if r is None: break
+                if r: need.add(r)
+                if j[0] in ("ADC", "SBC", "ROL", "ROR"):
+                    if len(need) < 2 and not (j[0] in ("ADC", "SBC") and "V" in after[m]) and not (j[0] in shifts and j[1] != "acc" and after[m] & set("NZ")):
+                        out[n] = m; self.parked[n] = need
+                    break
+                if j[0] not in ("LDA", "LDX", "LDY", "STA", "STX", "STY", "TAX", "TAY", "TXA", "TYA", "INX", "INY", "DEX", "DEY"): break
+                m += 1
+        return out
+
+    def chain(self, x, n, m, after):
+        """From the instruction that makes the carry to the one that uses it, and on while that makes one in turn."""
+        kept = self.chains(x, after); parked = dict(self.parked); out = []; have = back = None
+        while True:
+            a, i = x.ins[n]; name, mode, arg, _ = i; last = n not in kept
+            keep = after[n] if last else after[n] - {"C"}
+            if name in ("CLC", "SEC"): have = name
+            elif name in ("BCC", "BCS"):
+                flags = {"CLC": None, "SEC": None}.get(have, have)
+                out += ([back] if back else []) + (["scf"] if have == "SEC" else ["and a"] if have == "CLC" else [])
+                return out + self.jump(self.branch(name, {"C": ([], flags or "c")}), i, x), n + 1
+            else:
+                body, have = self.arith(name, mode, arg, have, back); out += body
+                if name not in ("CMP", "CPX", "CPY") and not (name in ("ASL", "LSR", "ROL", "ROR") and mode != "acc"): out += nz(keep)
+                if last: return out + self.carry(keep, have == "nc"), n + 1
+            back = None
+            if parked[n] and have in ("c", "nc"):                  # an address is worked out on the way: carry waits in b or d
+                r = "d" if "b" in parked[n] else "b"; out.append(f"rl {r}"); back = f"srl {r}"
+            for k in range(n + 1, kept[n]): out += self.one(x, *x.ins[k], after[k] - {"C"})
+            n = kept[n]
+
+    def arith(self, name, mode, arg, have, back=None):
+        """An instruction that makes a carry, given how the one before it was left (and what brings a parked one back);
+        returns code and where the new carry is."""
+        back = [back] if back else []
+        if name in ("ASL", "LSR", "ROL", "ROR"):
+            pre = []
+            if name[0] == "R":
+                if have is None: pre = ["ld h,a", f"ldh a,({h(FC)})", "rra", "ld a,h"]
+                else: pre = back + {"CLC": ["and a"], "SEC": ["scf"], "nc": ["ccf"], "c": []}[have]
+            if mode == "acc": return pre + [{"ASL": "add a,a", "LSR": "srl a", "ROL": "rla", "ROR": "rra"}[name]], "c"
+            op = {"ASL": "sla", "LSR": "srl", "ROL": "rl", "ROR": "rr"}[name] + " (hl)"
+            if have is None and name[0] == "R":
+                pre = [f"ldh ({h(TA)}),a", f"ldh a,({h(FC)})", "rra", f"ldh a,({h(TA)})"]
+            return address(mode, arg) + pre + [op], "c"
+        if name in ("CMP", "CPX", "CPY"):
+            r = {"CMP": "a", "CPX": "c", "CPY": "e"}[name]
+            if r == "a": return self.alu("cp", mode, arg), "nc"
+            if mode == "imm": return ["ld h,a", f"ld a,{r}", f"cp ${arg:02X}", "ld a,h"], "nc"
+            return self.fetch(mode, arg) + ["ld h,a", f"ld a,{r}", "cp l", "ld a,h"], "nc"
+        add = name == "ADC"; want = "c" if add else "nc"
+        if have == "CLC" and add or have == "SEC" and not add:
+            return [o.replace("add a, ", "add a,") for o in self.alu("add a," if add else "sub", mode, arg)], want
+        if have is None: return self.withcarry(name, mode, arg), want
+        pre = back + {"CLC": ["and a"] if add else ["scf"], "SEC": ["scf"] if add else ["and a"]}.get(have, [] if have == want else ["ccf"])
+        op = "adc a," if add else "sbc a,"
+        if mode == "imm": return pre + [op + f"${arg:02X}"], want
+        f = self.fetch(mode, arg)
+        if f[-1] != "ld l,(hl)": raise ValueError(f"operand {mode} in a chain")
+        return f[:-1] + pre + [op + "(hl)"], want
 
     def branch(self, name, flags):
         """flags says how the wanted flag can be read from the processor: {flag: (test code, condition when set)}"""
@@ -210,6 +363,12 @@ class Emitter:
             return self.withcarry(name, mode, arg) + nz(live) + self.jump(self.branch(nm2, {"C": ([], "c" if name == "ADC" else "nc")}), j, x), 2
         f = CC[nm2][0]; r = {"X": "c", "Y": "e"}.get(name[2:3], "a")
         done = lambda out, flags: (out + self.jump(self.branch(nm2, flags), j, x), 2)
+        if name in ("CMP", "CPX", "CPY") and f == "C" and "C" in live and not live & set("NZ"):
+            body, have = self.arith(name, mode, arg, None)
+            return done(body + self.carry(live, True), {"C": ([], "nc")})
+        if name in ("CMP", "CPX", "CPY") and f == "Z" and mode == "imm" and "C" in live and not live & set("NZ"):
+            body, _ = self.arith(name, mode, arg, None)           # compare twice: once for the carry, once for the branch
+            return done(body + self.carry(live, True) + body, {"Z": ([], "z")})
         if name in ("CMP", "CPX", "CPY") and f in "CZ" and not live & set("NZC"):
             r = {"CMP": "a", "CPX": "c", "CPY": "e"}[name]
             out = self.alu("cp", mode, arg)
@@ -217,6 +376,11 @@ class Emitter:
                 f2 = self.fetch(mode, arg) if mode != "imm" else []
                 out = f2 + ["ld h,a", f"ld a,{r}", f"cp ${arg:02X}" if mode == "imm" else "cp l", "ld a,h"]
             return done(out, {"C": ([], "nc"), "Z": ([], "z")})
+        if f in "NZ" and mode == "imm" and name in ("LDA", "LDX", "LDY"):
+            true = (arg == 0 if f == "Z" else arg > 127) == bool(CC[nm2][1])
+            return self.one(x, a, i, live) + ([f"jp {self.goal(j[2], x, a2)}"] if true else []), 2
+        if f in "NZ" and name in ("ASL", "LSR") and mode == "acc":
+            return done(self.arith(name, mode, arg, None)[0] + nz(live) + self.carry(live, False), {"Z": (["and a"], "z"), "N": (["bit 7,a"], "nz")})
         if f in "NZ" and name in ("LDA", "TXA", "TYA", "AND", "ORA", "EOR"):
             out = self.one(x, a, i, live & set("NZ"))
             return done(out, {"Z": (["and a"] if name in ("LDA", "TXA", "TYA") else [], "z"), "N": (["bit 7,a"], "nz")})
@@ -281,9 +445,12 @@ class Emitter:
             if self.code.ins.get((b, a + 1), "?")[0] == "PLA": return ["call dropframe"]
             if self.code.ins.get((b, a - 1), "?")[0] == "PLA": return []
         if name in ("ADC", "SBC") and "V" not in live: return self.withcarry(name, mode, arg) + nz(live) + self.carry(live, name == "SBC")
-        if name == "PHP":
-            return [f"ldh ({h(TA)}),a", f"ldh a,({h(FC)})", "ld h,a", f"ldh a,({h(FZ)})", "ld l,a", "push hl", f"ldh a,({h(TA)})"]
-        if name == "PLP": return [f"ldh ({h(TA)}),a", "pop hl", "ld a,h", f"ldh ({h(FC)}),a", "ld a,l", f"ldh ({h(FZ)}),a", f"ldh a,({h(TA)})"]
+        if name in ("CMP", "CPX", "CPY") and not live & set("NZ") and "C" in live:
+            return self.arith(name, mode, arg, None)[0] + self.carry(live, True)
+        if name in ("ASL", "LSR", "ROL", "ROR") and mode != "acc" and not live & set("NZ") and self.reach(i) is not None:
+            return self.arith(name, mode, arg, None)[0] + self.carry(live, False)
+        if name == "PHP": return ["call flagsout", "push hl"]     # a real 6502 flags byte: the game changes bits in it
+        if name == "PLP": return ["pop hl", "call flagsin"]
         plain = translate(name, mode, arg, live) if not (mode == "iny" or arg and arg >= 0x2000 and mode != "rel" and not 0x5F00 <= arg < 0x8000) else None
         if plain is not None: return plain
         # arithmetic with an operand that needs fetching: get it into l, then go on as for an immediate

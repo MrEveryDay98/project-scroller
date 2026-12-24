@@ -1,9 +1,11 @@
 """Translate single 6502 instructions to Game Boy code.
 
 Registers: A=a, X=c (b is 0), Y=e (d is 0); hl is scratch. The 6502 flags live in high memory:
-fC 0 or 1, fZ zero when Z is set, fN bit 7, fV bit 7. A flag is written only when `live` names it.
+fC 0, or 1 or $FF when set, fZ zero when Z is set, fN bit 7, fV bit 7. A flag is written only when `live` names it.
 Memory: $0000-$07FF at $C000, $6000-$7FFF at $A000, $8000-$BFFF at $4000, $C000-$FFFF at $0000.
 """
+import re
+
 FC, FZ, FN, FV, TA = 0xFF80, 0xFF81, 0xFF82, 0xFF83, 0xFF84
 HELPERS = """
 maph: cp $20
@@ -44,7 +46,7 @@ def address(mode, arg):
     if mode in ("zpg", "abs"): return [f"ld hl,{h(place(arg))}"]
     if mode in ("zpx", "zpy"):
         r = "c" if mode == "zpx" else "e"
-        return [f"ld hl,{h(0xC000 + arg)}", f"add hl,{'bc' if r == 'c' else 'de'}", "ld h,$C0"]   # wraps in page 0
+        return [f"@zp {arg:02X} {r}"]                          # wraps in page 0; written out by expand()
     if mode in ("abx", "aby"): return [f"ld hl,{h(place(arg))}", f"add hl,{'bc' if mode == 'abx' else 'de'}"]
     if mode == "iny":
         return [f"ldh ({h(TA)}),a", f"ld a,({h(0xC000 + arg)})", "ld l,a", f"ld a,({h(0xC000 + (arg + 1 & 255))})",
@@ -53,6 +55,30 @@ def address(mode, arg):
         return [f"ldh ({h(TA)}),a", f"ld a,${arg:02X}", "add a,c", "ld l,a", "ld h,$C0", "ld a,(hl)", "push af",
                 "inc l", "ld a,(hl)", "call maph", "pop af", "ld l,a", f"ldh a,({h(TA)})"]
     raise ValueError(mode)
+
+
+def expand(lines):
+    """Write out the places in page 0 with an index. hl may still hold the place, or h the page."""
+    out, held, page = [], None, False
+    for line in lines:
+        if line.startswith("@zp"):
+            _, arg, r, *free = line.split(); k = ("zp", arg, r)
+            if held != k:
+                if free: out += ([] if page else ["ld h,$C0"]) + [f"ld a,{r}"] + ([f"add a,${arg}"] if arg != "00" else []) + ["ld l,a"]
+                else: out += [f"ld hl,$C0{arg}", f"add hl,{'bc' if r == 'c' else 'de'}", "ld h,$C0"]
+            held, page = k, True; continue
+        if line.startswith("ld hl,"): held, page = None, line.startswith("ld hl,$C0")
+        elif not HARMLESS.match(line):
+            reg = re.match(r"(?:inc|dec) ([ce])$|ld ([ce]),", line)
+            if reg:
+                if held and held[2] == (reg[1] or reg[2]): held = None
+            else: held, page = None, page and line in ("inc l", "dec l", "ld l,a", "ld l,(hl)")
+        out.append(line)
+    return out
+
+
+HARMLESS = re.compile(r"(ld (a|\(hl\)),(a|b|c|d|e|\(hl\)|\$[0-9A-F]{2})|ld (b|d),\S+|ldh? a,\(\$[0-9A-F]{4}\)|ldh? \(\$[0-9A-F]{4}\),a|"
+                      r"(inc|dec) (\(hl\)|a)|(and|or|xor|cp|sub|add a,|adc a,|sbc a,|bit \d,)\s?(a|\(hl\)|\$[0-9A-F]{2})|srl a|add a,a|rla|rra|ccf|scf)$")
 
 
 def nz(live, r="a"):
@@ -69,8 +95,8 @@ def carry(live, invert=False):
 
 
 def quick(live, invert=False):
-    """Store the processor's carry; keeps a, destroys h."""
-    return ["ld h,a"] + carry(live, invert) + ["ld a,h"] if "C" in live else []
+    """Store the processor's carry, which stays as it is; keeps a, destroys h. fC is then 0, 1 or $FF."""
+    return ["ld h,a", "sbc a,a"] + (["inc a"] if invert else []) + [f"ldh ({h(FC)}),a", "ld a,h"] if "C" in live else []
 
 
 def operand(mode, arg):

@@ -8,99 +8,26 @@ copy, $A4 place in the status bar, $A5 colours ready, $A6 scratch, $A7 end of th
 passed during an update, up to 3, so the next ones start at once,
 $A9 height of the camera for sprites, $AA/$AB bits written to the cartridge chip.
 With the NES screens one above the other: $AC first of 60 rows on the map, $AD the map's row for it, $AE rows whose
-colours changed; $AF everything has to be copied again. Work memory: $C800 sprites, $CA00 NES palette, $CA20 its colours, bank 2 at $D000
+colours changed; $AF everything has to be copied again. $B0 pieces of the status bar still to copy. Work memory: $C800 sprites, $CA00 NES palette, $CA20 its colours, bank 2 at $D000
 the two NES screens."""
 
 SOURCE = """
 start: di
- ld sp,$FFFE
- xor a
- ldh ($26),a
-wait_ly: ldh a,($44)
- cp 145
- jr nz,wait_ly
- xor a
- ldh ($40),a
- ldh ($0F),a
- ldh ($FF),a
- ld a,1
- ldh ($4D),a
- ld a,$30
- ldh ($00),a
- stop
- nop
- ld a,$0A
- ld ($0000),a
- xor a
- ld ($4000),a
- ld ($3000),a
- ld a,2
- ldh ($70),a
- ld hl,$C000
- ld bc,$1F00
- call clear
- ld hl,$DF00
- ld bc,$0100
- call clear
- ld hl,$FF80
- ld b,$7F
-hclear: xor a
- ld (hl+),a
- dec b
- jr nz,hclear
- ld a,1
- ldh ($4F),a
- call vclear
- xor a
- ldh ($4F),a
- call vclear
- ld hl,dma_code
- ld de,$FFE0
- ld b,10
-dma_copy: ld a,(hl+)
- ld (de),a
- inc de
- dec b
- jr nz,dma_copy
- ld a,$FF
- ldh ($A0),a
- ldh ($A3),a
- ldh ($AE),a
- ldh ($45),a
- ld a,1
- ldh ($86),a
+ ld a,COLDBANK
  ld ($2000),a
- ldh ($96),a
- ld a,7
- ldh ($85),a
- ld a,48
- ldh ($9B),a
- ld a,56
- ldh ($9C),a
- ld a,$40
- ldh ($41),a
- ld a,$97
- ldh ($40),a
- ld a,3
- ldh ($FF),a
+ jp cold_start
+started: ldh ($86),a
+ ld ($2000),a
  ld sp,$D000
  ld bc,0
  ld de,0
  xor a
  ei
  call ENTRY_RESET
- jp crash
-clear: xor a
- ld (hl+),a
- dec bc
- ld a,b
- or c
- jr nz,clear
- ret
-vclear: ld hl,$8000
- ld bc,$2000
- jr clear
-dma_code: db $E0,$46,$3E,$50,$3D,$20,$FD,$C9,0,0
+crash: di
+ ld a,COLDBANK
+ ld ($2000),a
+ jp cold_crash
 
 farcall: ldh ($87),a
  pop hl
@@ -109,7 +36,10 @@ far2: ld a,(hl+)
  ld a,(hl+)
  ld h,(hl)
  ld l,a
-farjump: ldh a,($86)
+farjump: ld a,d
+ and a
+ jr z,farsame
+ ldh a,($86)
  cp d
  jr z,farsame
  push af
@@ -162,49 +92,44 @@ jumpind: ldh ($87),a
  ld a,(hl+)
  ld h,(hl)
  ld l,a
- push bc
- push de
- ld c,h
- di
- ld a,VECBANK
- ld ($2000),a
  ld a,h
  cp $C0
+ jr nc,ji_top
+ sub $40
+ ld h,a
  ldh a,($85)
- jr c,ji_bank
+ jr ji_look
+ji_top: sub $80
+ ld h,a
  ld a,7
-ji_bank: ld b,a
- ld h,$20
- add hl,hl
+ji_look: add a,VECBANK
+ di
+ ld ($2000),a
  ld a,(hl+)
- ld h,(hl)
- ld l,a
-ji_next: ld a,(hl+)
- and a
- jr z,ji_none
- cp c
- jr nz,ji_skip
- ld a,(hl)
- cp b
- jr z,ji_found
-ji_skip: ld de,4
- add hl,de
- jr ji_next
-ji_none: jp crash
-ji_found: inc hl
- ld a,(hl+)
- ld b,a
+ ld d,a
  ld a,(hl+)
  ld h,(hl)
  ld l,a
  ldh a,($86)
  ld ($2000),a
  ei
- ld a,b
- pop de
- pop bc
- ld d,a
- jp farjump
+ ld a,d
+ inc a
+ jr nz,farjump
+ jp crash
+prgzero: ldh ($87),a
+ pop hl
+ ldh a,($85)
+ add a,a
+ add a,l
+ ld l,a
+ jr nc,pz1
+ inc h
+pz1: ld a,(hl+)
+ ld h,(hl)
+ ld l,a
+ ldh a,($87)
+ jp hl
 dropframe: ldh ($87),a
  pop hl
  ld a,l
@@ -247,6 +172,40 @@ rdraw: di
  ei
  ldh a,($88)
  ret
+rdinya: cp 8
+ jr nc,rda_far
+ or $C0
+ ld h,a
+ add hl,de
+ ld a,(hl)
+ ret
+rda_far: cp $80
+ jr nc,rda_prg
+ add a,$40
+ ld h,a
+ add hl,de
+ ld a,(hl)
+ ret
+rda_prg: cp $C0
+ jr nc,rda_top
+ sub $40
+ ld h,a
+ add hl,de
+ ldh a,($85)
+ add a,RAWBANK
+rda_raw: di
+ ld ($2000),a
+ ld l,(hl)
+ ldh a,($86)
+ ld ($2000),a
+ ei
+ ld a,l
+ ret
+rda_top: sub $80
+ ld h,a
+ add hl,de
+ ld a,RAWBANK+7
+ jr rda_raw
 rdiny: cp 8
  jr nc,rdiny_far
  or $C0
@@ -256,8 +215,14 @@ rdiny: cp 8
  ldh a,($84)
  ret
 rdiny_far: cp $80
- jr c,rdiny_ram
- cp $C0
+ jr nc,rdiny_prg
+ add a,$40
+ ld h,a
+ add hl,de
+ ld l,(hl)
+ ldh a,($84)
+ ret
+rdiny_prg: cp $C0
  jr nc,rdiny_top
  sub $40
  ld h,a
@@ -271,12 +236,34 @@ rdiny_top: sub $80
  ldh ($88),a
  ld a,RAWBANK+7
  jr rdraw
-rdiny_ram: call maph
- add hl,de
- ld l,(hl)
+
+flagsout: ldh ($84),a
+ ldh a,($80)
+ and 1
+ ld h,a
+ ldh a,($81)
+ and a
+ jr nz,fo1
+ set 1,h
+fo1: ldh a,($82)
+ and $80
+ or $30
+ or h
+ ld h,a
  ldh a,($84)
  ret
-
+flagsin: ldh ($84),a
+ ld a,h
+ and 1
+ ldh ($80),a
+ ld a,h
+ cpl
+ and 2
+ ldh ($81),a
+ ld a,h
+ ldh ($82),a
+ ldh a,($84)
+ ret
 swapzero: xor a
  jr swapprg
 swapsaved: ld a,($C769)
@@ -355,7 +342,7 @@ swapchr: srl a
  push af
  bit 7,b
  jr nz,chr_all
- ld a,VECBANK
+ ld a,PATCHBANK
  ld ($2000),a
  ld a,b
  swap a
@@ -396,7 +383,7 @@ chr_end: ldh a,($86)
 chr_few: ld a,(hl+)
  ld b,a
 cf1: push bc
- ld a,VECBANK
+ ld a,PATCHBANK
  ld ($2000),a
  ld a,(hl+)
  ld e,a
@@ -654,7 +641,15 @@ w2007_to: ldh a,($94)
  ld a,l
  cp $C0
  jr nc,w2007_attr
-w2007_tile: ldh a,($9D)
+w2007_tile: ld a,h
+ cp $D0
+ jr nz,wt_bar
+ ld a,l
+ cp 128
+ jr nc,wt_bar
+ ld a,8
+ ldh ($B0),a
+wt_bar: ldh a,($9D)
  ld b,a
  ld a,l
  and 31
@@ -885,7 +880,9 @@ cr_one: ldh a,($41)
  ret
 w2007_h: call ntplace
  jr w2007_to
-w2007_attr: push de
+w2007_attr: ld a,8
+ ldh ($B0),a
+ push de
  call attr_block
  pop de
  jr w2007_out
@@ -1307,6 +1304,11 @@ conv2: push hl
 hud_cells: ldh a,($98)
  and a
  ret z
+ ldh a,($B0)
+ and a
+ ret z
+ dec a
+ ldh ($B0),a
  ldh a,($A4)
  ld c,a
  ld b,0
@@ -1388,7 +1390,14 @@ bl1: ldh a,($A1)
  ldh ($96),a
  ret
 frame_end: call blanking
+ ldh a,($98)
+ ld b,a
  ldh a,($97)
+ cp b
+ jr z,fe_steady
+ ld a,8
+ ldh ($B0),a
+fe_steady: ldh a,($97)
  ldh ($98),a
  xor a
  ldh ($97),a
@@ -1639,7 +1648,6 @@ fe_sprites: ld hl,$C200
  ldh a,($8E)
  and $10
  jr z,sp_rest
- ld c,64
 sp1: ld a,(hl)
  cp $EF
  jr nc,sp_skip
@@ -1730,7 +1738,8 @@ sa4: pop hl
  ld a,e
  cp 160
  jr z,sp_done
- dec c
+ ld a,l
+ and a
  jr nz,sp1
  jr sp_rest
 sp_off: dec l
@@ -1739,7 +1748,6 @@ sp_off: dec l
 sp_skip: ld a,l
  add a,4
  ld l,a
- dec c
  jr nz,sp1
 sp_rest: ldh a,($A7)
  ld b,a
@@ -1829,8 +1837,93 @@ ap_up: inc a
 ap_set: ldh (c),a
  ret
 
-crash: di
- pop hl
+"""
+
+# start-up and the crash report, in a bank of their own
+COLD = """
+cold_start: ld sp,$FFFE
+ xor a
+ ldh ($26),a
+wait_ly: ldh a,($44)
+ cp 145
+ jr nz,wait_ly
+ xor a
+ ldh ($40),a
+ ldh ($0F),a
+ ldh ($FF),a
+ ld a,1
+ ldh ($4D),a
+ ld a,$30
+ ldh ($00),a
+ stop
+ nop
+ ld a,$0A
+ ld ($0000),a
+ xor a
+ ld ($4000),a
+ ld ($3000),a
+ ld a,2
+ ldh ($70),a
+ ld hl,$C000
+ ld bc,$1F00
+ call clear
+ ld hl,$DF00
+ ld bc,$0100
+ call clear
+ ld hl,$FF80
+ ld b,$7F
+hclear: xor a
+ ld (hl+),a
+ dec b
+ jr nz,hclear
+ ld a,1
+ ldh ($4F),a
+ call vclear
+ xor a
+ ldh ($4F),a
+ call vclear
+ ld hl,dma_code
+ ld de,$FFE0
+ ld b,10
+dma_copy: ld a,(hl+)
+ ld (de),a
+ inc de
+ dec b
+ jr nz,dma_copy
+ ld a,$FF
+ ldh ($A0),a
+ ldh ($A3),a
+ ldh ($AE),a
+ ldh ($45),a
+ ld a,1
+ ldh ($96),a
+ ld a,7
+ ldh ($85),a
+ ld a,48
+ ldh ($9B),a
+ ld a,56
+ ldh ($9C),a
+ ld a,$40
+ ldh ($41),a
+ ld a,$97
+ ldh ($40),a
+ ld a,3
+ ldh ($FF),a
+ ld a,1
+ jp started
+clear: xor a
+ ld (hl+),a
+ dec bc
+ ld a,b
+ or c
+ jr nz,clear
+ ret
+vclear: ld hl,$8000
+ ld bc,$2000
+ jr clear
+dma_code: db $E0,$46,$3E,$50,$3D,$20,$FD,$C9,0,0
+
+cold_crash: pop hl
  ld a,l
  ld ($CAF0),a
  ld a,h

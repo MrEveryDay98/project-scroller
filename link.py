@@ -2,15 +2,15 @@
 import re
 from collections import defaultdict
 from asm import assemble, shorten
-from discover import find, RAM_FROM
+from discover import find
 from compiler import blocks, liveness, stack, groups, Emitter, label
 from nescolors import words as colours
 import runtime
 from translate import HELPERS
 
 NAME = re.compile(r"\b(L\d_[0-9A-F]{4}|P_[0-9A-F]{4})\b")
-HOT = set()                                                  # filled from hot.py: routines used in every frame
-try: from hot import HOT
+HOT, HOT_BANKED = set(), set()                                                  # filled from hot.py: routines used in every frame
+try: from hot import HOT, HOT_BANKED
 except ImportError: pass
 
 
@@ -19,13 +19,9 @@ class Bank:
 
 
 def window(code, k):
-    """The table at a fixed address: 256 bytes, or less where code begins."""
-    b, a = k; end = min(a + 256, 0x10000 if b == 7 else 0xC000); run = 0
-    if k == RAM_FROM: return b, a, end                        # a routine that is copied, code and all
-    for x in range(a, end):
-        run = run + 1 if (b, x) in code.covered else 0
-        if run == 16: end = max(a + 1, x - 15); break
-    return b, a, end
+    """The table at a fixed address. All 256 bytes an index can reach: some tables run on into code."""
+    b, a = k
+    return b, a, min(a + 256, 0x10000 if b == 7 else 0xC000)
 
 
 def merge(ranges):
@@ -38,9 +34,8 @@ def merge(ranges):
 
 def build(nes):
     prg, chr_ = nes[16:0x20010], nes[0x20010:0x40010]
-    code = find(prg); B = blocks(code); _, drops, tied = stack(B); into, returns = liveness(B, drops)
-    code.covered = {(b, a + n) for (b, a) in code.sure for n in range(code.ins[b, a][3])}
-    em = Emitter(code, B, into, returns); em.drops, em.by_bank = drops, defaultdict(set)
+    code = find(prg); B = blocks(code); _, drops, tied = stack(B); into, returns, ends = liveness(B, drops)
+    em = Emitter(code, B, into, returns, ends); em.drops, em.by_bank = drops, defaultdict(set)
 
     def text(keys):
         em.wanted, em.dispatch = set(), []; lines = []
@@ -59,17 +54,17 @@ def build(nes):
     for g in groups(B, tied):
         t, wanted, disp = text(g)
         size = len(assemble(t, 0x4000, dummy(t))[0]) + sum(3 * len(d[2]) for d in disp)
-        parts.append((g, size, wanted, sum(len(callers[k]) for k in g) + (1000 if any(k[1] in HOT for k in g) else 0)))
+        parts.append((g, size, wanted, sum(len(callers[k]) for k in g) + (10 ** 6 if any(k[0] == 7 and k[1] in HOT or k[0] != 7 and k[1] in HOT_BANKED for k in g) else 0)))
     rt = re.sub(r"\bjr\b", "jp", runtime.SOURCE + HELPERS)       # shorten() makes the near ones short again
     hud = "hud_table: " + "\n".join(f"db {x},{n}" for x, n in runtime.hud_table())
     col = colours(range(64)); hud += "\ncolours: " + "\n".join("db " + ",".join(str(v) for v in col[i:i + 16]) for i in range(0, 128, 16))
-    hud += "\ndigits: " + "\n".join("db " + ",".join(map(str, runtime.digits()[i:i + 8])) for i in range(0, 136, 8))
+    cold_data = "\ndigits: " + "\n".join("db " + ",".join(map(str, runtime.digits()[i:i + 8])) for i in range(0, 136, 8))
     rt_size = len(assemble(rt + hud, 0x150, dummy(rt + hud))[0])
-    room = 0x4000 - 0x150 - rt_size - 0x500                                # the rest is for stubs
+    room = 0x4000 - 0x150 - rt_size - 0x380                                # the rest is for stubs
     zero, banks = Bank(0, 0x150, room), []
     for p in sorted(parts, key=lambda p: -p[3] / (p[1] + 20)):
         g, size, wanted, weight = p
-        if any(k[0] != 7 for k in g) or not weight: continue
+        if any(k[0] != 7 for k in g) and weight < 10 ** 6 or not weight: continue
         w = zero.wanted | wanted; extra = sum(e - s for _, s, e in merge(window(code, k) for k in w))
         if zero.size + size + extra <= room: zero.blocks += g; zero.size += size; zero.wanted = w; p[2].add("done")
     now = None
@@ -80,9 +75,9 @@ def build(nes):
         now.blocks += g; now.size += size; now.wanted = w
     for b in banks + [zero]: b.blocks.sort()
     where = {k: b.number for b in banks + [zero] for k in b.blocks}
-    raw = len(banks) + 1; gfx, vec = raw + 8, raw + 16
+    raw = len(banks) + 1; gfx, vec, cold, patch = raw + 8, raw + 16, raw + 24, raw + 25
     entry = {"ENTRY_NMI": (7, prg[0x1FFFA] | prg[0x1FFFB] << 8), "ENTRY_RESET": (7, prg[0x1FFFC] | prg[0x1FFFD] << 8)}
-    names = {"RAWBANK": raw, "CHRBANK": gfx, "VECBANK": vec, "FARRET_LO": 0, "FARRET_HI": 0}
+    names = {"RAWBANK": raw, "CHRBANK": gfx, "VECBANK": vec, "PATCHBANK": patch, "COLDBANK": cold, "FARRET_LO": 0, "FARRET_HI": 0}
 
     def compose(bank):
         t, wanted, disp = text(bank.blocks); has = set(bank.blocks); by = {label(k): k for k in B}
@@ -94,11 +89,11 @@ def build(nes):
         for _, a, targets in disp:
             b = _[0]; lines = [f"D{b}_{a:04X}:"]
             for x in targets:
-                if x is None: lines.append("db 1\ndw crash"); continue
+                if x is None: lines.append("db 0\ndw crash"); continue
                 k = (7, x) if x >= 0xC000 else (b, x)
                 if x < 0xC000 and b == 7:
                     em.by_bank[x] |= {n for n in code.far[7, a]}; lines.append(f"db $FF\ndw Q_{x:04X}"); needq.add((bank.number, x))
-                else: lines.append(f"db B_{label(k)}\ndw A_{label(k)}" if k in B else "db 1\ndw crash")
+                else: lines.append(f"db B_{label(k)}\ndw A_{label(k)}" if k in B else "db 0\ndw crash")
             t += "\n" + "\n".join(lines)
         stubs = []
 
@@ -114,7 +109,11 @@ def build(nes):
             else: out.append(NAME.sub(swap, line))
         for n in sorted(set(stubs)):
             if n[0] == "L": out.append(f"S_{n}: call farcall\ndb B_{n}\ndw A_{n}")
-            else: out.append(f"{n}: call farprg"); out += prgrow(int(n[2:], 16))
+            else:
+                x = int(n[2:], 16); banks_ = [b for b in em.by_bank[x] if (b, x) in B]
+                if banks_ and all(where[b, x] == 0 for b in banks_):                    # every copy is in the bank always in sight
+                    out.append(f"{n}: call prgzero"); out += [f"dw A_{label((b, x))}" if b in banks_ else "dw crash" for b in range(8)]
+                else: out.append(f"{n}: call farprg"); out += prgrow(x)
         for num, x in sorted(needq):
             if num == bank.number: out.append(f"Q_{x:04X}:"); out += prgrow(x)
         return "\n".join(out), merge(window(code, k) for k in wanted), wanted
@@ -123,16 +122,18 @@ def build(nes):
         out = []
         for b in range(8):
             k = (b, x); ok = b in em.by_bank[x] and k in B
-            out.append(f"db B_{label(k)}\ndw A_{label(k)}" if ok else "db 1\ndw crash")
+            out.append(f"db B_{label(k)}\ndw A_{label(k)}" if ok else "db 0\ndw crash")
         return out
     needq = set(); final = {}
     for b in [zero] + banks: compose(b)                                    # learns which banks each address needs
     made = {b.number: compose(b) for b in [zero] + banks}
-    for b in B: names["B_" + label(b)] = max(1, where[b])
+    for b in B: names["B_" + label(b)] = where[b]
     for b in [zero] + banks:
         t, win, wanted = made[b.number]; own = set(re.findall(r"^(\w+):", t, re.M))
         made[b.number] = shorten(t, b.start, {n: 0x4000 for n in re.findall(r"[A-Za-z_]\w*", t) if n not in own}), win, wanted
     # sizes do not depend on addresses, so one round finds every address and the next writes the code
+    text_cold = re.sub(r"\bjr\b", "jp", runtime.COLD) + cold_data
+    names.update({k: v for k, v in assemble(text_cold, 0x4000, dummy(text_cold))[1].items() if k in ("cold_start", "cold_crash")})
     sizes = {}
     for round_ in (0, 1):
         for b in [zero] + banks:
@@ -154,22 +155,27 @@ def build(nes):
                 if n[0] == "L" and n[1].isdigit(): names["A_" + n] = labels[n]
                 if b.number == 0: names[n] = labels[n]
             if b.number == 0: names["FARRET_LO"], names["FARRET_HI"] = labels["farret"] & 255, labels["farret"] >> 8
+    own = set(re.findall(r"^(\w+):", text_cold, re.M))
+    frozen, _ = assemble(text_cold, 0x4000, {k: v for k, v in names.items() if k not in own})
     rom = bytearray(b"\xFF" * 0x4000 * 128)
 
     def put(bank, at, data): rom[bank * 0x4000 + at:bank * 0x4000 + at + len(data)] = data
     put(0, 0x150, final[0])
     for b in banks: put(b.number, 0, final[b.number])
+    put(cold, 0, frozen)
     for b in range(8): put(raw + b, 0, prg[b * 0x4000:(b + 1) * 0x4000])
     tiles = bytearray()
     for i in range(0, len(chr_), 16):
         for y in range(8): tiles += bytes((chr_[i + y], chr_[i + 8 + y]))
     put(gfx, 0, tiles)
-    buckets = defaultdict(list)
+    # one bank for each NES bank: at the place of a jump target, the bank and address of its translation
+    used = {}
     for k in sorted(code.vectors):
-        if k in B: buckets[k[1] & 255].append(bytes((k[1] >> 8, k[0], max(1, where[k]))) + names["A_" + label(k)].to_bytes(2, "little"))
-    lists = bytearray(); heads = bytearray()
-    for n in range(256): heads += (0x4200 + len(lists)).to_bytes(2, "little"); lists += b"".join(buckets[n]) + b"\0"
-    put(vec, 0, heads + lists)
+        if k not in B: continue
+        entry3 = bytes([where[k]]) + names["A_" + label(k)].to_bytes(2, "little"); at = k[1] & 0x3FFF
+        for n in range(3):
+            if used.setdefault((k[0], at + n), entry3[n]) != entry3[n]: raise ValueError(f"jump targets too close at {k[0]}:{k[1]:04X}")
+        put(vec + k[0], at, entry3)
     # graphics banks that are nearly alike: which tiles to change to get from one to the other
     few, index = bytearray(), bytearray()
     for a in range(16):
@@ -177,8 +183,7 @@ def build(nes):
             d = [t for t in range(512) if tiles[a * 8192 + t * 16:][:16] != tiles[b * 8192 + t * 16:][:16]]
             index += (0x5200 + len(few) if 0 < len(d) <= 40 else 0).to_bytes(2, "little")
             if 0 < len(d) <= 40: few += bytes([len(d)]) + b"".join((t * 16).to_bytes(2, "little") for t in d)
-    if len(heads + lists) > 0x1000: raise ValueError("the list of jump targets is too long")
-    put(vec, 0x1000, index + few)
+    put(patch, 0x1000, index + few)
     jp = lambda n: b"\xC3" + names[n].to_bytes(2, "little")
     rom[0x38:0x3B] = jp("crash"); rom[0x40:0x43] = jp("vblank"); rom[0x48:0x4B] = jp("stat")
     rom[0x100:0x104] = b"\x00" + jp("start"); rom[0x104:0x150] = bytes(0x4C)
