@@ -5,9 +5,9 @@ It has a bank of its own: pause_tick at $4000 runs at the end of every update wh
 when the controller is read, pause_row at $4006 adds OPTIONS to the screen that chooses a game, pause_options at $4009
 opens it, pause_dim at $400C darkens the colours at $CA20. Tiles at $6000.
 $CBF0 1 the scene fades out, 2 draw, 3 the menu fades in, 4 it is open, 5 it fades out, 6 the scene fades in, 7 to the
-game's screen for saving. $CBF1 updates in this state, $CBF2 darkness of the picture 0 to 4, $CBF3 the cursor is on SAVE,
+game's screen for saving. $CBF1 updates in this state, $CBF2 darkness of the picture 0 to 4, $CBF3 the cursor is on SAVE (1) or QUIT (2),
 $CBF4 buttons before, $CBF5 buttons for the game, $CBF6 the cursor is on OPTIONS, $CBF7 buttons that the game does not
-see until they are let go, $CBF8 buttons now, $CBF9 SAVE was chosen, $CBFA OPTIONS was chosen."""
+see until they are let go, $CBF8 buttons now, $CBF9 QUIT was chosen, $CBFA OPTIONS was chosen."""
 import re
 from nescolors import rgb555
 
@@ -137,15 +137,39 @@ pt_open: ld a,($CBF4)
  and a
  jr z,pt_spell
  bit 7,b
- jr z,pt_spell
+ jr z,pt_side_by
+ dec a
+ jr z,save
  ld a,1
  ld ($CBF9),a
 pt_close: ld a,5
  jr pt_state
+pt_side_by: ld a,b
+ and 3
+ jr z,pt_spell
+ ld a,($CBF3)
+ xor 3
+ jr pt_word
 pt_spell: ld a,b
  and $2C
  ret z
+ ld a,($CBF3)
+ cp 1
+ jr nz,pt_not_save
+ bit 3,b
+ jr nz,pt_moved
+ ld a,2
+ jr pt_word
+pt_not_save: cp 2
+ jr nz,pt_moved
+ bit 3,b
+ jr z,pt_moved
+ ld a,1
+pt_word: ld ($CBF3),a
  ld a,$10
+ ld ($C0EF),a
+ jr cursor
+pt_moved: ld a,$10
  ld ($C0EF),a
  ld a,($C749)
  ld c,a
@@ -186,9 +210,75 @@ pt_up: dec c
 pt_found: ld a,c
  ld ($C749),a
  jr cursor
-pt_save: ld a,1
+pt_save: ld b,1
+ bit 7,c
+ jr z,pt_which
+ inc b
+pt_which: ld a,b
  ld ($CBF3),a
  jr cursor
+
+save: ld a,($C772)
+ ld b,a
+ add a,a
+ ld c,a
+ ld a,b
+ cp 3
+ ret nc
+ ld b,0
+ ld hl,slots
+ add hl,bc
+ add hl,bc
+ add hl,bc
+ ld a,(hl+)
+ ld e,a
+ ld a,(hl+)
+ ld d,a
+ ld a,$5A
+ ld (de),a
+ push de
+ ld a,(hl+)
+ ld e,a
+ ld a,(hl+)
+ ld d,a
+ push hl
+ ld hl,$C777
+ ld b,50
+ call sv_copy
+ pop hl
+ ld a,(hl+)
+ ld e,a
+ ld d,(hl)
+ ld hl,$C600
+ ld b,224
+ call sv_copy
+ pop de
+ ld a,$A5
+ ld (de),a
+ ld a,$10
+ ld ($C0EF),a
+ ldh a,($4F)
+ push af
+ xor a
+ ldh ($4F),a
+ ld hl,SAVED_AT
+ ld de,saved_text
+ ld b,10
+sv_text: ld a,(de)
+ inc de
+ call put
+ dec b
+ jr nz,sv_text
+ pop af
+ ldh ($4F),a
+ ret
+sv_copy: ld a,(hl+)
+ ld (de),a
+ inc de
+ dec b
+ jr nz,sv_copy
+ ret
+slots: dw MARK0,MAIN0,MORE0,MARK1,MAIN1,MORE1,MARK2,MAIN2,MORE2
 
 third: ld a,c
  ld b,$FF
@@ -421,12 +511,26 @@ cursor: ldh a,($4F)
  ld b,0
 cu_row: push bc
  ld a,b
- call row_at
+ cp 9
+ jr c,cu_line
+ ld a,8
+cu_line: call row_at
  inc hl
  ld a,b
  cp 8
- jr nz,cu_spell
+ jr c,cu_spell
+ jr z,cu_word
+ ld a,l
+ add a,12
+ ld l,a
+cu_word: ld a,b
+ sub 7
+ ld c,a
  ld a,($CBF3)
+ cp c
+ ld a,0
+ jr nz,cu_mark
+ inc a
  jr cu_mark
 cu_spell: ld a,($CBF3)
  and a
@@ -453,9 +557,9 @@ cu_put: push hl
  push bc
  ld a,b
  ld b,12
- cp 8
+ cp 9
  jr nz,cu_colour
- ld b,13
+ ld b,5
 cu_colour: ld a,d
  add a,4
  call put
@@ -464,7 +568,7 @@ cu_colour: ld a,d
  pop bc
  inc b
  ld a,b
- cp 9
+ cp 10
  jr nz,cu_row
  pop af
  ldh ($4F),a
@@ -789,7 +893,17 @@ def costs(prg):
     raise ValueError("the table of the spells' costs was not found")
 
 
-def source(chr_, nes_costs):
+def slots(prg):
+    """The table of addresses of the saved games, found by the routine that reads it: LDA $772 ASL TAY LDA table,Y."""
+    for a in range(0x8000, 0xBFE0):
+        i = prg.ins(5, a)
+        if i and i[:3] == ("LDA", "abs", 0x772) and prg.ins(5, a + 3)[0] == "ASL" and prg.ins(5, a + 4)[0] == "TAY" and (j := prg.ins(5, a + 5))[:2] == ("LDA", "aby"):
+            t = [prg.word(5, j[2] + 2 * n) for n in range(15)]
+            if t[1] - t[0] == t[2] - t[1] == 50 and t[4] - t[3] == t[5] - t[4] == 224 and all(0x7400 <= x < 0x7740 for x in t[:6] + t[12:]): return t
+    raise ValueError("the table of the saved games was not found")
+
+
+def source(chr_, nes_costs, slots):
     """The code, and 2 KB of tiles from the game's pictures."""
     page = 8 * 0x2000; bg = lambda t: chr_[page + 0x1000 + t * 16:][:16]; sprite = lambda t: chr_[page + t * 16:][:16]
     letter = lambda c: 0xF4 if c == " " else 0xCE if c == "/" else 0xD0 + int(c) if c.isdigit() else 0xDA + ord(c) - 65
@@ -817,13 +931,16 @@ def source(chr_, nes_costs):
     grid[12][15], grid[12][17] = at["down"], at["up"]
     for n in range(8):
         for h in (0, 1): grid[ITEM_ROW + h][2 + 2 * n] = at["items"] + 2 * n + h; colour[ITEM_ROW + h][2 + 2 * n] = 6
-    write(SAVE_ROW, 2, "SAVE OR QUIT")
+    write(SAVE_ROW, 2, "SAVE"); write(SAVE_ROW, 14, "QUIT")
     sets = [(0x0F, 0x30, 0x12, 0x16), (0x0F, 0x38, 0x17, 0x38), (0x0F, 0x16, 0x27, 0x30), (0x0F, 0x30, 0x12, 0x16)]; shades = b""
     for dark in range(5):
         for s in sets:
             for c in s: shades += sum((v * (4 - dark) // 4) << 5 * k for k, v in enumerate(rgb555(c))).to_bytes(2, "little")
-    data = {"menu_tiles": bytes(sum(grid, [])), "menu_attrs": bytes(sum(colour, [])), "menu_colours": shades, "options_text": bytes(letter(c) for c in "OPTIONS")}
+    data = {"menu_tiles": bytes(sum(grid, [])), "menu_attrs": bytes(sum(colour, [])), "menu_colours": shades, "options_text": bytes(letter(c) for c in "OPTIONS"), "saved_text": bytes(at[c] for c in "GAME SAVED")}
+    # the three saved games: a mark, 50 bytes from $0777, 224 bytes from $0600; the addresses are in the game's own routine
     code = re.sub(r"\bjr\b", "jp", CODE)
-    for a, b in {"SAVE_ROW": SAVE_ROW, "SPELL_ROW": SPELL_ROW, "HEART": at["heart"], "MAGIC": at["magic"], "DIGIT": at["0"], "ARROW": at["arrow"], "ITEMS": ITEM_ROW * 32 + 2 - 256, "COSTS": nes_costs - 0x4000, "RAWLOW": 0xCBC0, "OPTION_AT": 5}.items():
+    for name, table in ("MAIN", 0), ("MORE", 6), ("MARK", 24):
+        for n in range(3): code = code.replace(f"{name}{n}", str(slots[table // 2 + n] + 0x4000))
+    for a, b in {"SAVED_AT": 0x9C02 + SAVE_ROW * 32, "SAVE_ROW": SAVE_ROW, "SPELL_ROW": SPELL_ROW, "HEART": at["heart"], "MAGIC": at["magic"], "DIGIT": at["0"], "ARROW": at["arrow"], "ITEMS": ITEM_ROW * 32 + 2 - 256, "COSTS": nes_costs - 0x4000, "RAWLOW": 0xCBC0, "OPTION_AT": 5}.items():
         code = re.sub(rf"\b{a}\b", str(b), code)
     return code + "\n" + "\n".join(f"{n}:\n" + "\n".join("db " + ",".join(map(str, d[i:i + 16])) for i in range(0, len(d), 16)) for n, d in data.items()), b"".join(bytes(t[y // 2 + (y & 1) * 8] for y in range(16)) for t in tiles).ljust(2048, b"\0")

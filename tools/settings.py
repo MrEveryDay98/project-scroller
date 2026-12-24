@@ -15,7 +15,7 @@ def chosen(options, text):
 
 
 def battery(values):
-    ram = bytearray(8192); ram[0x1680:0x1680 + len(values) + 3] = b"SO" + bytes(values) + bytes([sum(values) & 255]); return bytes(ram)
+    ram = bytearray(8192); ram[0x1780:0x1780 + len(values) + 3] = b"SO" + bytes(values) + bytes([sum(values) & 255]); return bytes(ram)
 
 
 if __name__ == "__main__":

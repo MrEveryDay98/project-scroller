@@ -1,8 +1,8 @@
 """The screen with the game's options, opened from the screen that chooses a game (pause.py), and the choice of banks that follows from them.
 
 It has a bank of its own: opt_start at $4000 reads the settings when the game starts, opt_menu at $4003 is the screen.
-Settings live in the battery memory at $B680 (the NES's $7680, which the game never uses): two signs, a byte for each
-option, their sum. $CBA0 the settings in use, $CBC0 and on the banks chosen, $CBE1 option at the cursor, $CBE2 first
+Settings live in the battery memory at $B780 (the NES's $7780, which the game never uses): two signs, a byte for each
+option, their sum. Builds up to test 15 had them at $B680, which belongs to the third saved game: they are moved. $CBA0 the settings in use, $CBC0 and on the banks chosen, $CBE1 option at the cursor, $CBE2 first
 option in sight, $CBE3 buttons held, $CBE4 frames until a held button repeats."""
 import re
 from options import OPTIONS, CHOSEN, RAWSEL
@@ -28,28 +28,28 @@ SIGNS = {"+": "........ ...#.... ...#.... .#####.. ...#.... ...#.... ........ ..
 CODE = """
  jp opt_start
  jp opt_menu
-opt_start: ld hl,$B680
- ld a,(hl+)
- cp 83
+opt_start: ld hl,CHOSEN
+ ld b,COUNT
+ xor a
+os_clear: ld (hl+),a
+ dec b
+ jr nz,os_clear
+ ld hl,$B780
+ ld c,COUNT
+ call os_load
+ jr z,os_valid
+ ld hl,$B680
+ ld c,24
+ call os_load
  jr nz,os_none
- ld a,(hl+)
- cp 79
- jr nz,os_none
- ld de,CHOSEN
- ld bc,0
-os_read: ld a,(hl+)
- ld (de),a
- add a,b
- ld b,a
- inc e
- inc c
- ld a,c
- cp COUNT
- jr nz,os_read
- ld a,(hl)
- cp b
- jr nz,os_none
- ld hl,settings
+ ld hl,$B680
+ ld b,27
+ ld a,$FF
+os_give: ld (hl+),a
+ dec b
+ jr nz,os_give
+ call os_store
+os_valid: ld hl,settings
  ld de,CHOSEN
  ld b,COUNT
 os_check: ld a,(de)
@@ -119,6 +119,41 @@ os_done: ld a,(RAWSEL+14)
  ld a,(RAWSEL+15)
  ldh ($BB),a
  ldh ($BE),a
+ ret
+
+os_load: ld a,(hl+)
+ cp 83
+ ret nz
+ ld a,(hl+)
+ cp 79
+ ret nz
+ ld de,CHOSEN
+ ld b,0
+os_read: ld a,(hl+)
+ ld (de),a
+ add a,b
+ ld b,a
+ inc e
+ dec c
+ jr nz,os_read
+ ld a,(hl)
+ cp b
+ ret
+os_store: ld hl,$B780
+ ld a,83
+ ld (hl+),a
+ ld a,79
+ ld (hl+),a
+ ld de,CHOSEN
+ ld bc,COUNT
+os_save: ld a,(de)
+ ld (hl+),a
+ add a,b
+ ld b,a
+ inc e
+ dec c
+ jr nz,os_save
+ ld (hl),b
  ret
 
 opt_menu: di
@@ -230,21 +265,7 @@ om_less: dec a
 om_set: ld (hl),a
 om_changed: call om_draw
  jp om_frame
-om_leave: ld hl,$B680
- ld a,83
- ld (hl+),a
- ld a,79
- ld (hl+),a
- ld de,CHOSEN
- ld bc,COUNT
-om_save: ld a,(de)
- ld (hl+),a
- add a,b
- ld b,a
- inc e
- dec c
- jr nz,om_save
- ld (hl),b
+om_leave: call os_store
 om_held: call om_pad
  and a
  jr nz,om_held
