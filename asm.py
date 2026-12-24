@@ -48,7 +48,8 @@ def _encode(text, at, labels, final):
 
     def value(s):
         total = 0
-        for sign, term in re.findall(r"([+-]?)([$\w]+)", s):
+        for sign, term in re.findall(r"([+-]?)([$^\w]+)", s):
+            if term.startswith("^"): total += value(term[1:]) >> 8; continue      # the high byte of an address
             if term.startswith("$"):
                 v = int(term[1:], 16)
             elif term.isdigit():

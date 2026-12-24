@@ -60,12 +60,25 @@ ch1: cp 9
  jr ch_known
 ch2: cp $0B
  jr nz,ch_known
- ld a,($C524)
+ ldh a,($BF)
+ and a
+ jr z,ch_known
+ ldh a,($B1)
+ and a
+ ret nz
+ ld hl,$CADA
+ ldh a,($BF)
  cp 5
- jr nz,ch_known
+ jr nz,ch_early
+ inc (hl)
+ ld a,(hl)
+ cp 7
+ jr nc,ch_open
+ ret
+ch_early: ld (hl),0
+ ret
+ch_open: ld (hl),0
  ld a,($C74C)
- cp 2
- jr nc,ch_known
  ld b,6
  and a
  jr z,ch3
@@ -94,20 +107,48 @@ ch_known: xor a
 ch_set: ldh a,($B1)
  cp b
  ret z
+ dec a
+ cp 4
+ jr c,ch_black
  ld a,b
+ dec a
+ cp 4
+ jr nc,ch_change
+ch_black: push bc
+ ld a,5
+ call blackout
+ pop bc
+ch_change: ldh a,($A1)
+ ld c,a
+ ld a,b
+ ld ($CADB),a
+ and a
+ jr z,ch_drawn
+ bit 0,c
+ jr nz,ch_drawn
+ push af
+ call cold_all
+ pop af
+ch_drawn:
  ldh ($B1),a
  ld a,8
  ldh ($B0),a
- ld a,b
- and a
- ret z
- ld a,2
- ldh ($FF),a
- ldh a,($4F)
+ ret
+cold_all: ldh a,($4F)
  push af
  xor a
 ch_rows: push af
+ch_wait: ldh a,($44)
+ sub 17
+ cp 100
+ jr nc,ch_wait
+ ld a,2
+ ldh ($FF),a
+ pop af
+ push af
  call cold_row
+ ld a,3
+ ldh ($FF),a
  pop af
  inc a
  cp 18
@@ -117,7 +158,15 @@ ch_rows: push af
  ld a,3
  ldh ($FF),a
  ret
-cold_refresh: ld a,2
+cold_refresh: ldh a,($B1)
+ cp 6
+ ld b,8
+ jr nz,rf_open
+ dec b
+rf_open: ldh a,($BF)
+ cp b
+ ret nc
+ ld a,2
  ldh ($FF),a
  ldh a,($B2)
  call cold_row
@@ -142,7 +191,7 @@ cold_row: ld c,a
  push hl
  ld a,$60
  ld ($CAD6),a
- ldh a,($B1)
+ ld a,($CADB)
  dec a
  add a,LAYOUT_HI
  ld h,a

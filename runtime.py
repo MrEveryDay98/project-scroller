@@ -13,7 +13,9 @@ $B1 layout of the menu on the screen (layouts.py), 0 for none; $B2 its next row 
 map, $B4 its next row, $B5 $2000 as it was when
 the scroll was set, $B6/$B8 the address of that half, $B7 its
 first row of 60, $B9 its second byte follows. $BA someone is talking. $BC/$BB banks that hold the data of the NES bank's first and
-second half, $BD/$BE those of bank 7. Work memory: $C800 sprites, $CA00 NES palette, $CA20 its colours, bank 2 at $D000
+second half, $BD/$BE those of bank 7. $BF a window is open, being
+opened or closed: the scene behind it stays as it is. $C0 updates until a new picture is shown, $C1 the
+game's mode before. Work memory: $C800 sprites, $CA00 NES palette, $CA20 its colours, bank 2 at $D000
 the two NES screens."""
 
 SOURCE = """
@@ -780,7 +782,10 @@ w2007_tile: ld a,h
  jr nc,wt_bar
  ld a,8
  ldh ($B0),a
-wt_bar: ldh a,($9D)
+wt_bar: ldh a,($BF)
+ and a
+ jr nz,w2007_out
+ ldh a,($9D)
  ld b,a
  ld a,l
  and 31
@@ -1014,6 +1019,9 @@ w2007_h: call ntplace
  jr w2007_to
 w2007_attr: ld a,8
  ldh ($B0),a
+ ldh a,($BF)
+ and a
+ jr nz,w2007_out
  push de
  call attr_block
  pop de
@@ -1311,7 +1319,10 @@ vb_nopal: ld a,2
  call copycol
  ld a,$FF
  ldh ($A3),a
-vb_nocol: ldh a,($B1)
+vb_nocol: ldh a,($A1)
+ and a
+ jr nz,vb_menu
+ ldh a,($B1)
  and a
  jr z,vb_bar
  ldh a,($8D)
@@ -1328,10 +1339,27 @@ vb_bar: call hud_cells
 vb_menu:
  pop af
  ldh ($4F),a
+ ld a,($C736)
+ cp 6
+ call z,blanking
+ ld a,($C736)
+ cp 4
+ jr nz,vb_not_over
+ ld a,($CA00)
+ cp $0F
+ jr z,vb_not_over
+ ldh a,($8E)
+ and $18
+ ld a,3
+ call z,blackout
+vb_not_over:
  ldh a,($8D)
  and a
  jr nz,vb_shown
  call blanking
+ ldh a,($8C)
+ bit 7,a
+ call z,lift
 vb_shown:
  ldh a,($96)
  cp 1
@@ -1364,6 +1392,7 @@ vb_again: ld a,($CAF8)
  ei
  call ENTRY_NMI
  call frame_end
+ call lift
  di
  ldh a,($A8)
  and a
@@ -1582,19 +1611,96 @@ hc5: ldh a,($41)
 hc6: ldh ($A4),a
  ret
 
-blanking: ldh a,($8E)
- and $18
- ld b,1
- jr z,bl1
- dec b
-bl1: ldh a,($A1)
- cp b
+blanking: ld a,($C736)
+ cp 4
  ret z
- ld a,b
+ cp 6
+ jr z,blank_now
+ ldh a,($8E)
+ and $18
+ ret nz
+blank_now: ld a,3
+blackout: ldh ($C0),a
+ ldh a,($A1)
+ and a
+ ret nz
+ inc a
  ldh ($A1),a
- ld a,1
+ push hl
+ ld hl,$CA20
+ ld c,64
+ xor a
+ ldh ($A5),a
+bo1: ld (hl+),a
+ dec c
+ jr nz,bo1
+ pop hl
+ di
+ ld c,$68
+ call bo2
+ ld c,$6A
+ call bo2
+ ei
+ ret
+bo2: ld a,$80
+ ldh (c),a
+ inc c
+ ld b,32
+bo3: ldh a,($41)
+ and 2
+ jr nz,bo3
+ ldh (c),a
+ dec b
+ jr nz,bo3
+ ret
+lift: ldh a,($A1)
+ and a
+ ret z
+ ldh a,($8E)
+ and $18
+ ret z
+ ldh a,($C0)
+ dec a
+ ldh ($C0),a
+ ret nz
+ call finish
+ xor a
+ ldh ($A1),a
+ inc a
  ldh ($96),a
  ret
+finish: ldh a,($B1)
+ and a
+ jr nz,to_all
+ ldh a,($98)
+ and a
+ ret z
+ ldh a,($FF)
+ push af
+ ld a,2
+ ldh ($FF),a
+ ldh a,($4F)
+ push af
+ xor a
+ ldh ($4F),a
+ ld b,8
+lift1: push bc
+ ld a,1
+ ldh ($B0),a
+ di
+ call hud_cells
+ ei
+ pop bc
+ dec b
+ jr nz,lift1
+ pop af
+ ldh ($4F),a
+ pop af
+ ldh ($FF),a
+ ret
+to_all: call farcall
+ db COLDBANK
+ dw cold_all
 to_options: di
  ld a,OPTBANK
  ld ($2000),a
@@ -1604,6 +1710,32 @@ to_sound: call farcall
  dw cold_sound
 frame_end: call to_sound
  call blanking
+ ld a,($C736)
+ cp $0B
+ ld a,0
+ jr nz,fe_scene
+ ld a,($C74C)
+ cp 2
+ ld a,0
+ jr nc,fe_scene
+ ld a,($C524)
+fe_scene: ldh ($BF),a
+ ldh a,($C1)
+ ld b,a
+ ld a,($C736)
+ ldh ($C1),a
+ cp b
+ jr z,fe_mode
+ cp 4
+ jr nz,fe_mode
+ ld a,($CA00)
+ cp $0F
+ ld a,3
+ call nz,blackout
+fe_mode: ld a,($C736)
+ cp $12
+ ld a,3
+ call nc,blackout
  ldh a,($97)
  ld b,a
  ld a,($C736)
@@ -1646,9 +1778,12 @@ fe_steady: ldh a,($97)
  cp 5
  jr nz,fe_ask
  jr fe_no_menu
-fe_window_open: ld a,($C524)
+fe_window_open: ldh a,($BF)
  cp 5
- jr nz,fe_no_menu
+ jr nc,fe_ask
+ ldh a,($B1)
+ and a
+ jr z,fe_no_menu
 fe_ask: call to_choose
  ldh a,($B1)
  and a
@@ -1661,9 +1796,16 @@ fe_no_menu:
  ld a,($C736)
  cp 3
  jr z,fe_menu
+ cp $10
+ ld a,6
+ jr nc,fe_menu
+ ld a,($C736)
+ cp 6
+ jr z,fe_over
  cp 4
  ld a,4
  jr nz,fe_menu
+fe_over:
  ld a,($CA00)
  cp $0F
  ld a,3
@@ -1702,7 +1844,7 @@ fe_inside: ldh ($9A),a
  call nz,to_narrow
  jr fe_sprites
  jr fe_window
-framing: db 16,24,56,56,48,72,48,44,48,56,48,84
+framing: db 16,24,56,56,48,72,48,44,48,56,48,84,32,56
 title_rows: ldh a,($B6)
  ld h,a
  xor a
@@ -1780,7 +1922,9 @@ fe_side: ld a,($C74C)
  jr c,fe_quiet
  inc a
 fe_quiet: ldh ($BA),a
- call camera
+ ldh a,($BF)
+ and a
+ call z,camera
  ldh a,($9C)
  sub 16
  ldh ($9A),a
@@ -2180,6 +2324,10 @@ cam6: cp 105
  ld a,104
 cam7: ld c,$9C
 approach: ld b,a
+ ldh a,($A1)
+ and a
+ ld a,b
+ jr nz,ap_set
  ldh a,(c)
  cp b
  ret z

@@ -1,4 +1,6 @@
 """Put translated code, tables, graphics and the runtime together as a Game Boy Color ROM."""
+import json
+import os
 import re
 from collections import defaultdict
 from asm import assemble, shorten
@@ -14,9 +16,7 @@ from options import Options
 from translate import HELPERS
 
 NAME = re.compile(r"\b(L\d_[0-9A-F]{4,5}|P_[0-9A-F]{4})\b")
-HOT, HOT_BANKED = set(), set()                                                  # filled from hot.py: routines used in every frame
-try: from hot import HOT, HOT_BANKED
-except ImportError: pass
+CALLS = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "calls.json"))); CALLS = CALLS["calls"] + CALLS["loading"]
 
 
 class Bank:
@@ -35,6 +35,56 @@ def merge(ranges):
         if out and out[-1][0] == b and s <= out[-1][2]: out[-1][2] = max(out[-1][2], e)
         else: out.append([b, s, e])
     return out
+
+
+def place(parts, tables, room, limit=0x3500):
+    """Choose a bank for every group of blocks. A call into bank 0 is always near, and so is one inside a bank; the
+    others cost time, so what calls.json says is called most is kept together. Returns the banks and bank 0."""
+    whose = {k: n for n, p in enumerate(parts) for k in p[0]}; size = [p[1] for p in parts]; near = [defaultdict(float) for _ in parts]; into = [defaultdict(float) for _ in parts]
+    for a, x, b, y, w in CALLS:
+        p, q = whose.get((a, x)), whose.get((b, y))
+        if p is None or q is None or p == q: continue
+        into[q][p] += w; near[p][q] += w; near[q][p] += w
+    homes, at = [set()], {}                                       # homes[0] is bank 0
+    fits = lambda n, g: sum(size[k] for k in g) + tables(set().union(*[parts[k][2] for k in g])) <= (room if n == 0 else limit) if g else True
+
+    def cost(k, n):
+        """Far calls each update from and to group k when it lives in bank n."""
+        c = 0 if n == 0 else sum(w for p, w in into[k].items() if at.get(p, -1) != n)
+        return c + sum(into[q][k] for q in near[k] if k in into[q] and at.get(q, -1) not in (0, n))
+    busy = sorted((k for k in range(len(parts)) if near[k]), key=lambda k: -sum(into[k].values()) / (size[k] + 20))
+    for k in busy:                                                # most calls for its size first
+        if fits(0, homes[0] | {k}): homes[0].add(k); at[k] = 0
+    for k in sorted((k for k in busy if k not in at), key=lambda k: -sum(near[k].values())):
+        options = sorted((cost(k, n), n) for n in range(1, len(homes)) if fits(n, homes[n] | {k}))
+        if not options or options[0][0] > cost(k, -2) - .01 and len(homes) < 6: homes.append({k}); at[k] = len(homes) - 1
+        else: homes[options[0][1]].add(k); at[k] = options[0][1]
+    for _ in range(6):                                            # then move or exchange single groups while that helps
+        better = False
+        for k in busy:
+            here = at[k]; now = cost(k, here)
+            for n in range(len(homes)):
+                if n == here: continue
+                gain = now - cost(k, n)
+                if gain <= .01: continue
+                if fits(n, homes[n] | {k}): homes[here].discard(k); homes[n].add(k); at[k] = n; better = True; break
+                for q in sorted(homes[n], key=lambda q: cost(q, here) - cost(q, n))[:12]:
+                    loss = cost(q, here) - cost(q, n)
+                    if loss + .01 + 2 * near[k].get(q, 0) < gain and fits(n, homes[n] - {q} | {k}) and fits(here, homes[here] - {k} | {q}):
+                        homes[n].discard(q); homes[n].add(k); homes[here].discard(k); homes[here].add(q); at[k], at[q] = n, here; better = True; break
+                else: continue
+                break
+        if not better: break
+    place.far = sum(w for q in range(len(parts)) for p, w in into[q].items() if at[q] and at[q] != at[p])
+    for k in sorted((k for k in range(len(parts)) if k not in at), key=lambda k: parts[k][0][0]):      # the rest where there is room
+        for n in range(1, len(homes) + 1):
+            if n == len(homes): homes.append(set())
+            if n >= len(homes) - 1 or size[k] < 600:
+                if fits(n, homes[n] | {k}): homes[n].add(k); at[k] = n; break
+    out = []
+    for n, h in enumerate(homes):
+        b = Bank(n, 0x4000, 0); b.blocks = [x for k in h for x in parts[k][0]]; b.wanted = set().union(*[parts[k][2] for k in h]); out.append(b)
+    return out[1:], out[0]
 
 
 def build(nes, folder=None):
@@ -68,26 +118,15 @@ def build(nes, folder=None):
     for g in groups(B, tied):
         t, wanted, disp = text(g)
         size = len(assemble(t, 0x4000, dummy(t))[0]) + sum(3 * len(d[2]) for d in disp)
-        parts.append((g, size, wanted, sum(len(callers[k]) for k in g) + (10 ** 6 if any(k[0] == 7 and k[1] & 0xFFFF in HOT or k[0] != 7 and k[1] & 0xFFFF in HOT_BANKED for k in g) else 0)))
+        parts.append((g, size, frozenset(wanted)))
     rt = re.sub(r"\bjr\b", "jp", runtime.SOURCE + HELPERS)       # shorten() makes the near ones short again
     if not options.names: rt = rt.replace(" jp nz,to_options\n", "")
     hud = "hud_table: " + "\n".join(f"db {x},{n}" for x, n in runtime.hud_table())
     col = colours(range(64)); hud += "\ncolours: " + "\n".join("db " + ",".join(str(v) for v in col[i:i + 16]) for i in range(0, 128, 16))
     cold_data = "\ndigits: " + "\n".join("db " + ",".join(map(str, runtime.digits()[i:i + 8])) for i in range(0, 136, 8))
     rt_size = len(assemble(rt + hud, 0x150, dummy(rt + hud))[0])
-    room = 0x4000 - 0x150 - rt_size - 0x380                                # the rest is for stubs
-    zero, banks = Bank(0, 0x150, room), []
-    for p in sorted(parts, key=lambda p: -p[3] / (p[1] + 20)):
-        g, size, wanted, weight = p
-        if any(k[0] != 7 for k in g) and weight < 10 ** 6 or not weight: continue
-        w = zero.wanted | wanted; extra = tables(w)
-        if zero.size + size + extra <= room: zero.blocks += g; zero.size += size; zero.wanted = w; p[2].add("done")
-    now = None
-    for g, size, wanted, _ in sorted((p for p in parts if "done" not in p[2]), key=lambda p: p[0][0]):
-        if now:
-            w = now.wanted | wanted; extra = tables(w)
-        if not now or now.size + size + extra > 0x3500: now = Bank(len(banks) + 1, 0x4000, 0); banks.append(now); w = wanted
-        now.blocks += g; now.size += size; now.wanted = w
+    room = 0x4000 - 0x150 - rt_size + 0x80                                 # short jumps make up for the stubs
+    banks, zero = place(parts, tables, room); zero.start, zero.limit = 0x150, room
     for b in banks + [zero]: b.blocks.sort(key=order)
     where = {k: b.number for b in banks + [zero] for k in b.blocks}
     # data read through pointers: for each NES bank, a bank for each different version of its halves
@@ -235,7 +274,7 @@ def build(nes, folder=None):
     x = 0
     for v in rom[0x134:0x14D]: x = (x - v - 1) & 255
     rom[0x14D] = x; rom[0x14E:0x150] = (sum(rom) & 0xFFFF).to_bytes(2, "big")
-    info = {"banks": gfx + (len(pages) + 1) // 2, "not code": len({k for k, _ in em.junk}), "code banks": len(banks), "sizes": {n: len(d) for n, d in final.items()}, "raw": raw}
+    info = {"far calls": round(place.far, 1), "banks": gfx + (len(pages) + 1) // 2, "not code": len({k for k, _ in em.junk}), "code banks": len(banks), "sizes": {n: len(d) for n, d in final.items()}, "raw": raw}
     return bytes(rom), names, info
 
 

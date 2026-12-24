@@ -17,7 +17,7 @@ import runtime
 from translate import HELPERS
 nes = open(sys.argv[1], "rb").read(); part, parts = int(sys.argv[2]), int(sys.argv[3]); rounds = int(sys.argv[4]) if len(sys.argv) > 4 else 2
 options = Options(nes, sys.argv[5] if len(sys.argv) > 5 else None); code, B = options.program(); drops = stack(B)[1]; into, ret, ends = liveness(B, drops)
-em = Emitter(code, B, into, ret, ends, options); em.drops = drops
+em = Emitter(code, B, into, ret, ends, options); em.drops, em.natives = drops, False     # those are for check_native.py
 base = prg = tabs = nes[16:0x20010]; setting = None                       # the program for the 6502, the tables of the build
 R = random.Random(part)
 

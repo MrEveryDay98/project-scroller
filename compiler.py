@@ -1,6 +1,7 @@
 """Turn the code that discover.py found into banks of Game Boy code."""
 import re
 from collections import defaultdict
+import native
 from asm import assemble
 from discover import DISPATCH, SWAP, SWAP_SAVED, SWAP_ZERO, RAM_AT, RAM_LEN, HOPS
 from translate import translate, operand, address, nz, quick, expand, HARMLESS, h, place, FC, FZ, FN, FV, TA
@@ -160,7 +161,7 @@ def hardware(a): return a is not None and (0x2000 <= a < 0x4020)
 class Emitter:
     """Writes the code of one block; wanted = tables copied into the bank, {(NES bank, first address)}."""
     def __init__(self, code, B, into, returns, ends, options=None):
-        self.options, self.fixes = options, {}
+        self.options, self.fixes, self.natives = options, {}, True
         self.code, self.B, self.into, self.returns, self.ends = code, B, into, returns, ends
         self.junk = []                                        # guessed paths that turned out not to be code
 
@@ -169,8 +170,9 @@ class Emitter:
         return live | self.ends[x.key]
 
     def block(self, key, following):
-        self.code = self.B[key].code
-        try: return self.whole(key, following)
+        x = self.B[key]; self.code = x.code; self.b = key[0]
+        try:
+            lines = self.whole(key, following); return (self.natives and native.replace(key, x, lines, self.table)) or lines
         except ValueError as e:
             if any((key[0], a) in self.code.sure for a, _ in self.B[key].ins): raise
             self.junk.append((key, str(e))); return [label(key) + ":", "jp crash"]
@@ -515,14 +517,15 @@ def stack(B):
 def groups(B, tied):
     """Blocks that must share a bank: loops, and jumps made while something is on the stack."""
     index, low, on, st, comp, count = {}, {}, set(), [], {}, 0
+    to = {k: [] if x.ins[-1][1][:2] == ("JMP", "ind") else x.jumps for k, x in B.items()}      # those find their bank by themselves
     for root in B:                                            # Tarjan, without recursion
         if root in index: continue
-        work = [(root, iter(B[root].jumps))]; index[root] = low[root] = len(index); st.append(root); on.add(root)
+        work = [(root, iter(to[root]))]; index[root] = low[root] = len(index); st.append(root); on.add(root)
         while work:
             k, it = work[-1]
             for j in it:
                 if j not in index:
-                    index[j] = low[j] = len(index); st.append(j); on.add(j); work.append((j, iter(B[j].jumps))); break
+                    index[j] = low[j] = len(index); st.append(j); on.add(j); work.append((j, iter(to[j]))); break
                 if j in on: low[k] = min(low[k], index[j])
             else:
                 work.pop()

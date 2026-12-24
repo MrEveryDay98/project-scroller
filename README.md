@@ -2,8 +2,8 @@
 
 A Python program that converts the user's own NES ROM of a side-scrolling adventure, with a fan patch
 applied, into a Game Boy Color ROM. Early work: menus, sound, the first area, the
-overworld, fights, levelling up, dying and saving run. The busiest fights still skip a few frames, and
-sampled sounds are left out. Towns, houses, conversations, caves and the first palace's opening rooms match the NES in the stretches tested; bosses and a real Game Boy are not tested yet.
+overworld, fights, levelling up, dying and saving run. Fights run at full speed, but new areas load
+more slowly than on the NES, and sampled sounds are left out. Towns, houses, conversations, caves and the first palace's opening rooms match the NES in the stretches tested; bosses and a real Game Boy are not tested yet.
 
 The patch's own optional patches become options in the game: SELECT on the title opens them, and they are kept in the
 battery memory. Two of them are repaired while building, as they overwrite code that the patch uses today.
@@ -18,6 +18,8 @@ This is an unofficial fan project, not connected with Nintendo.
 - `runtime.py`: stands in for the NES's video, controller and interrupts, and handles calls between banks
 - `layouts.py`: how menus and windows are laid out on the smaller screen
 - `options.py`: reads the optional patches and keeps every version of what they change; `menu.py`: their screen
+- `native.py`: hand-written versions of the six busiest routines; `calls.json`: how often routines call each other, so that
+  the linker can keep them in one bank (`tools/count_calls.py`, `tools/costs.py`, `tools/far_calls.py`)
 - `narrow.py`: draws the opening story in narrower letters, made from the game's own font
 - `sound.py`: plays the NES's sound commands on the Game Boy's channels
 - `link.py`: packs it all into a 2 MB ROM
@@ -31,6 +33,7 @@ This is an unofficial fan project, not connected with Nintendo.
     python3 tools/check_play.py patched.nes build/scroller.gbc
     WORK=build python3 tools/check_blocks.py patched.nes 0 1
     WORK=build python3 tools/check_blocks.py patched.nes 0 1 4 patches      # every setting of every option
+    python3 tools/check_native.py patched.nes build/scroller.gbc build 1000
     python3 tools/check_settings.py patched.nes patches build/scroller.gbc build 0 12
     python3 tools/settings.py patched.nes patches build/scroller.gbc build/mix "TITLE=OLD"   # then compare mix.nes and mix.gbc
     python3 tools/check_state.py patched.nes build/scroller.gbc "300 10:S 60 10:S 60 10:A 20 10:S 60 10:S 300" "60:R 6:B 30"
