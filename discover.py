@@ -74,7 +74,10 @@ class Code:
             if a in seen or a >= 0xC000: continue
             if a < 0x8000: return False
             i = self.prg.ins(bank, a)
-            if i is None or i[0] in ("BRK", "SED", "RTI", "TXS", "TSX", "CLV", "BVC", "BVS", "CLI", "SEI"): return False
+            if i is None or i[0] in ("BRK", "SED", "RTI", "TXS", "TSX", "CLV", "CLI", "SEI"): return False
+            if i[0] in ("BVC", "BVS"):                             # real code tests this flag right after BIT
+                before = [self.prg.ins(bank, a - n) for n in (2, 3) if a - n >= 0x8000]
+                if not any(j and j[0] == "BIT" and j[3] == n for n, j in zip((2, 3), before)): return False
             if i[1] in ("abs", "abx", "aby") and 0x0800 <= i[2] < 0x2000: return False
             seen.add(a)
             if i[1] == "rel" or i[0] == "JMP" and i[1] == "abs": todo.append(i[2])
