@@ -87,6 +87,15 @@ class Code:
             if i[0] not in STOP: todo.append(a + i[3])
         return True
 
+    def begins(self, bank, a, count=7):
+        """A looser test, for places a table of the game names: do the first instructions make sense?"""
+        for n in range(count):
+            i = self.prg.ins(bank, a)
+            if i is None or i[0] in ("BRK", "SED", "RTI", "TXS", "TSX", "CLV", "CLI", "SEI"): return False
+            if i[0] in ("RTS", "JMP"): return True
+            a += i[3]
+        return True
+
     def follow(self, entries):
         """entries: (bank, address, mapped bank or None when it is the area's own, sure)"""
         todo = [(*e, None, "entry") for e in entries]; seen = set()
@@ -151,7 +160,7 @@ def pointer_targets(prg):
     out, c = set(), Code(prg)
     for b, src in TABLES:
         for x in words(prg, b, src + 0x300, 12) + words(prg, b, src + 0x4C0, 10) + words(prg, b, src + 0x345, 36) + words(prg, b, src + 0x38D, 36) + words(prg, b, src + 0x465, 36):
-            if 0xC000 <= x < 0xFFC0 and prg.ins(7, x) or 0x8000 <= x < 0xC000 and c.valid(b, x):
+            if 0xC000 <= x < 0xFFC0 and prg.ins(7, x) or 0x8100 <= x < 0xC000 and (c.valid(b, x) or c.begins(b, x)):
                 out.add((7 if x >= 0xC000 else b, x))
     return out
 

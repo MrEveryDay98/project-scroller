@@ -125,7 +125,7 @@ def build(nes, folder=None):
     col = colours(range(64)); hud += "\ncolours: " + "\n".join("db " + ",".join(str(v) for v in col[i:i + 16]) for i in range(0, 128, 16))
     cold_data = "\ndigits: " + "\n".join("db " + ",".join(map(str, runtime.digits()[i:i + 8])) for i in range(0, 136, 8))
     rt_size = len(assemble(rt + hud, 0x150, dummy(rt + hud))[0])
-    room = 0x4000 - 0x150 - rt_size + 0x80                                 # short jumps make up for the stubs
+    room = 0x4000 - 0x150 - rt_size + 0x20                                 # short jumps make up for the stubs
     banks, zero = place(parts, tables, room); zero.start, zero.limit = 0x150, room
     for b in banks + [zero]: b.blocks.sort(key=order)
     where = {k: b.number for b in banks + [zero] for k in b.blocks}

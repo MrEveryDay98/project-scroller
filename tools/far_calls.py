@@ -6,7 +6,9 @@ rom, out, part, parts = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv
 W = PALACE + " 300:R 90 "; IN = "24:R 200 "; E = "40:R 6:RA 14:R " * 12; FIGHT = "20:R 5:B 5 20:L 5:B 5 5:DB 10 "
 SCENES = {"grass": W + "150:R fight monsters:4", "palace": W + "poke:73=20,74=3D " + IN + E + "90:D 120:D 60:R", "town": W + "poke:73=36,74=2D " + IN,
           "cave rocks": W + "poke:73=3A,74=0 " + IN, "cave bats": W + "poke:73=3E,74=25 " + IN, "swamp": W + "poke:73=4D,74=14 " + IN, "bridge": W + "poke:73=52,74=F " + IN,
-          "graves": W + "poke:73=40,74=6 " + IN, "map": W, "desert": W + "poke:73=44,74=24 " + IN, "forest": W + "poke:73=2A,74=24 " + IN, "palace 2": W + "poke:73=40,74=A " + IN + "60:R"}
+          "graves": W + "poke:73=40,74=6 " + IN, "map": W, "desert": W + "poke:73=44,74=24 " + IN, "forest": W + "poke:73=2A,74=24 " + IN, "palace 2": W + "poke:73=40,74=A " + IN + "60:R",
+          # any room of a palace: a square of the map is made to lead there ($6AF1 which palaces, $6AB2 room and page)
+          **{f"room {k:X} {r}": W + f"poke:73=20,74=3D,6AF1={k:X},6AB2={v:X} " + IN for k, r, v in ((0xC, 54, 54), (0xC, 27, 27 | 128), (0xC, 46, 46 | 128), (0xC, 47, 47 | 128), (0x10, 42, 42 | 128), (0x10, 38, 38 | 128), (0x16, 31, 31 | 128), (0x16, 35, 35))}}
 N = json.load(open(rom + ".json"))["names"]; at = collections.defaultdict(list)
 for k, v in N.items():
     if k.startswith("A_L"): at[N["B_" + k[2:]]].append((v, k[2:]))

@@ -31,7 +31,7 @@ def cycles(l):
 
 if __name__ == "__main__":
     count = {}
-    for p in range(9):
+    for p in range(9):  # parts
         f = f"{sys.argv[2]}.{p}.blocks"
         if os.path.exists(f): count.update(json.load(open(f)))
     rows = []

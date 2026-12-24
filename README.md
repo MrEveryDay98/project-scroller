@@ -3,7 +3,9 @@
 A Python program that converts the user's own NES ROM of a side-scrolling adventure, with a fan patch
 applied, into a Game Boy Color ROM. Early work: menus, sound, the first area, the
 overworld, fights, levelling up, dying and saving run. Fights run at full speed, but new areas load
-more slowly than on the NES, and sampled sounds are left out. Towns, houses, conversations, caves and the first palace's opening rooms match the NES in the stretches tested; bosses and a real Game Boy are not tested yet.
+more slowly than on the NES, and sampled sounds are left out. Towns, houses, conversations, caves and palace rooms match the NES in the stretches tested, the first
+palace's boss from start to finish. Every palace room loads and runs for a while. The last two bosses, a whole game and a
+real Game Boy are not tested yet.
 
 The patch's own optional patches become options in the game: SELECT on the title opens them, and they are kept in the
 battery memory. Two of them are repaired while building, as they overwrite code that the patch uses today.
@@ -18,7 +20,7 @@ This is an unofficial fan project, not connected with Nintendo.
 - `runtime.py`: stands in for the NES's video, controller and interrupts, and handles calls between banks
 - `layouts.py`: how menus and windows are laid out on the smaller screen
 - `options.py`: reads the optional patches and keeps every version of what they change; `menu.py`: their screen
-- `native.py`: hand-written versions of the six busiest routines; `calls.json`: how often routines call each other, so that
+- `native.py`: hand-written versions of the busiest routines; `calls.json`: how often routines call each other, so that
   the linker can keep them in one bank (`tools/count_calls.py`, `tools/costs.py`, `tools/far_calls.py`)
 - `narrow.py`: draws the opening story in narrower letters, made from the game's own font
 - `sound.py`: plays the NES's sound commands on the Game Boy's channels

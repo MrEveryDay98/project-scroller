@@ -16,7 +16,7 @@ first row of 60, $B9 its second byte follows. $BA someone is talking. $BC/$BB ba
 second half, $BD/$BE those of bank 7. $BF a window is open, being
 opened or closed: the scene behind it stays as it is. $C0 updates until a new picture is shown, $C1 the
 game's mode before. $C3 end of the
-other sprite list. $D0-$D7 what is on the screen, taken over at once when an update has ended (show): split, scroll,
+other sprite list. A boss's life, sprites with tile $6E at x 16, goes to the left edge of the screen. $D0-$D7 what is on the screen, taken over at once when an update has ended (show): split, scroll,
 menu, title, talking, camera, page of the sprites; $D8 page for the next. Work memory: $C800 and $C900 sprites, $CA00 NES palette, $CA20 its colours, bank 2 at $D000
 the two NES screens."""
 
@@ -349,6 +349,34 @@ swapbank: ldh ($85),a
  ld a,(hl)
  ldh ($BB),a
  ldh a,($85)
+ ret
+solid: ld (hl),a
+ di
+ ldh a,($BC)
+ ld ($2000),a
+ ld hl,$4517
+ ld a,(hl+)
+ ld h,(hl)
+ ld l,a
+ ld a,h
+ sub $40
+ ld h,a
+ ld a,(hl+)
+ ld ($CBE9),a
+ ld a,(hl+)
+ ld ($CBEA),a
+ ld a,(hl)
+ ld ($CBEB),a
+ ld a,l
+ add a,$FD
+ ld l,a
+ jr nc,solid1
+ inc h
+solid1: ld a,(hl)
+ ld ($CBE8),a
+ ldh a,($86)
+ ld ($2000),a
+ ei
  ret
 setctrl: and 3
  ld h,a
@@ -2197,16 +2225,33 @@ sp_bar:
  sub b
  jr c,sp_off
  jr sp_put
-sp2:
- add a,17
+sp2: ld b,a
+ inc l
+ ld a,(hl)
+ dec l
+ cp $6E
+ ld a,b
+ jr nz,sp3
+ inc l
+ inc l
+ inc l
+ ld a,(hl)
+ cp 16
+ ld a,b
+ jr nz,sp_not_life
+ sub 24
+ ld (de),a
+ ld a,4
+ jr sp_put
+sp_not_life: dec l
+ dec l
+ dec l
+sp3: add a,17
  ld b,a
  ldh a,($A9)
- ld ($CAF9),a
+ ld c,a
  ld a,b
- push hl
- ld hl,$CAF9
- sub (hl)
- pop hl
+ sub c
  jr c,sp_skip
  cp 160
  jr nc,sp_skip
@@ -2225,7 +2270,28 @@ sp2:
 sp_right: cp 160
  jr nc,sp_off
 sp_put: add a,8
- call sp_rest_of
+ inc e
+ ld (de),a
+ inc e
+ dec l
+ dec l
+ ld a,(hl+)
+ ld b,a
+ and $FE
+ ld (de),a
+ inc e
+ ld a,b
+ and 1
+ add a,a
+ add a,a
+ or (hl)
+ ld b,$CC
+ ld c,a
+ ld a,(bc)
+ ld (de),a
+ inc e
+ inc l
+ inc l
  ld a,e
  cp 160
  jr z,sp_done
@@ -2433,6 +2499,24 @@ dma_copy: ld a,(hl+)
  inc de
  dec b
  jr nz,dma_copy
+ ld hl,$CC00
+cold_looks: ld a,l
+ and 3
+ bit 2,l
+ jr z,looks1
+ or 8
+looks1: bit 5,l
+ jr z,looks2
+ or $80
+looks2: bit 6,l
+ jr z,looks3
+ or $20
+looks3: bit 7,l
+ jr z,looks4
+ or $40
+looks4: ld (hl),a
+ inc l
+ jr nz,cold_looks
  ld a,$FF
  ldh ($A0),a
  ldh ($A3),a
