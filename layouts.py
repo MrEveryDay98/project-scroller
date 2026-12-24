@@ -54,7 +54,17 @@ cold_choose: ld b,0
  inc a
  ld b,a
  jr ch_known
-ch1: cp 9
+ch1: cp $0A
+ jr nz,ch_not_saving
+ ldh a,($A1)
+ and a
+ jr nz,ch_known
+ ldh a,($B1)
+ cp 4
+ jr nz,ch_known
+ ld b,a
+ jr ch_known
+ch_not_saving: cp 9
  jr nz,ch2
  ld b,4
  jr ch_known
@@ -179,7 +189,45 @@ rf_open: ldh a,($BF)
  jr c,rf_a
  xor a
 rf_a: ldh ($B2),a
- ret
+ ldh a,($B1)
+ cp 4
+ ret nz
+ ld a,($C736)
+ cp $0A
+ ret nz
+ ld a,1
+ ldh ($4F),a
+ ld hl,$9CE9
+sv_colour: ldh a,($41)
+ and 2
+ jr nz,sv_colour
+ ld a,(hl)
+ ld c,a
+ ld hl,$9DA5
+ ld b,10
+sv_attr: ldh a,($41)
+ and 2
+ jr nz,sv_attr
+ ld (hl),c
+ inc l
+ dec b
+ jr nz,sv_attr
+ xor a
+ ldh ($4F),a
+ ld hl,$9DA5
+ ld de,saved_text
+sv_next: ld a,(de)
+ and a
+ ret z
+ ld c,a
+sv_tile: ldh a,($41)
+ and 2
+ jr nz,sv_tile
+ ld (hl),c
+ inc l
+ inc de
+ jr sv_next
+saved_text: db $E0,$DA,$E6,$DE,$F4,$EC,$DA,$EF,$DE,$DD,0
 cold_row: ld c,a
  ld l,a
  ld h,0
