@@ -1777,9 +1777,6 @@ vp1: ldh a,($41)
  jr nz,vp1
  ret
 stat: push af
- ldh a,($45)
- cp 135
- jr z,st_life
 st1: ldh a,($41)
  and 3
  jr nz,st1
@@ -1798,16 +1795,6 @@ st_untitled:
  jr nz,st_bar
  ldh a,($D2)
  add a,16
- ldh ($42),a
- pop af
- reti
-st_life: ldh a,($41)
- and 3
- jr nz,st_life
- ld a,$8F
- ldh ($40),a
- xor a
- ldh ($43),a
  ldh ($42),a
  pop af
  reti
@@ -1833,12 +1820,8 @@ st_bar: ldh a,($D5)
  ldh ($45),a
  pop af
  reti
-st_field: ld a,($CE3A)
- and a
- jr z,st_lifeless
- ld a,135
- ldh ($45),a
-st_lifeless: ld a,$97
+st_field:
+ ld a,$97
  ldh ($40),a
  ldh a,($D1)
  ldh ($43),a
@@ -2098,9 +2081,6 @@ fe_no_map: ld ($CE34),a
  ldh a,($C1)
  cp b
  call nz,to_place
- ld a,($CE37)
- and a
- call nz,to_boss
  ld a,($CBF0)
  and a
  jr nz,fe_pause
@@ -2360,12 +2340,9 @@ to_file: call farcall
 to_place: call farcall
  db PAUSEBANK
  dw $400F
-to_boss: call farcall
- db PAUSEBANK
- dw $4012
 to_ending: call farcall
  db PAUSEBANK
- dw $4015
+ dw $4012
 to_row: call farcall
  db PAUSEBANK
  dw $4006
@@ -2677,10 +2654,10 @@ sp_block: ld a,b
  cp 16
  ld a,b
  jr nz,sp_not_life
- dec l
- dec l
- dec l
- jr sp_skip
+ sub 24
+ ld (de),a
+ ld a,4
+ jr sp_put
 sp_not_life: dec l
  dec l
  dec l

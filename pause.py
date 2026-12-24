@@ -34,7 +34,6 @@ CODE = """
  jp pause_options
  jp pause_colours
  jp place
- jp boss_tick
  jp ending
 pause_tick: ld a,($CBF1)
  inc a
@@ -1082,229 +1081,6 @@ lo_next: dec b
  jr nz,lo_try
  ret
 
-boss_tick: ldh a,($BF)
- ld b,a
- ldh a,($A1)
- or b
- ld b,a
- ld a,($CBF0)
- or b
- jr nz,bt_hidden
- ld a,($C736)
- cp $0B
- jr nz,bt_over
- ld hl,$CE37
- dec (hl)
- ld a,(hl)
- cp 2
- jr c,bt_dead
- ld a,($CE35)
- and 7
- add a,$C2
- ld l,a
- ld h,$C0
- ld a,(hl)
- ld d,a
- ld a,($CE36)
- ld e,a
- and a
- jr z,bt_dead
- ld b,0
- ld a,d
-bt_block: cp e
- jr c,bt_rest
- sub e
- inc b
- ld d,a
- ld a,b
- cp 9
- ld a,d
- jr c,bt_block
- jr bt_dead
-bt_rest: push af
- ld a,b
- add a,a
- ld c,a
- swap a
- and $F0
- add a,c
- ld c,a
- pop af
- ld h,0
- ld l,a
- add hl,hl
- ld d,h
- ld a,l
- push de
- add hl,hl
- add hl,hl
- add hl,hl
- add a,l
- ld l,a
- ld a,h
- adc a,d
- ld h,a
- pop de
- ld d,0
-bt_part: ld a,l
- sub e
- ld l,a
- ld a,h
- sbc a,d
- ld h,a
- jr c,bt_target
- inc c
- jr bt_part
-bt_target: ld a,c
- cp 145
- jr c,bt_move
- ld a,144
- jr bt_move
-bt_dead: ld a,1
- ld ($CE37),a
- xor a
-bt_move: ld c,a
- ld a,($CE38)
- ld d,a
- cp c
- jr z,bt_there
- jr c,bt_fill
- sub c
- cp 24
- ld a,d
- jr c,bt_slow
- dec a
-bt_slow: dec a
- jr bt_there
-bt_fill: add a,3
- cp c
- jr c,bt_there
- ld a,c
-bt_there: ld ($CE38),a
- ld e,a
- ld a,($CE3A)
- and a
- jr z,bt_begin
- ld a,e
- cp d
- jr z,bt_ended
- push de
- call bt_cell
- pop de
- ld e,d
- call bt_cell
-bt_ended: ld a,($CE38)
- and a
- ret nz
- ld a,($CE37)
- cp 1
- ret nz
-bt_over: xor a
- ld ($CE37),a
- ld ($CE38),a
-bt_hidden: xor a
- ld ($CE3A),a
- ret
-bt_begin: ld a,e
- and a
- jr z,bt_ended
- ldh a,($4F)
- push af
- xor a
- ldh ($4F),a
- call tiles_up
- ld hl,$9E20
- ld a,LIFE
- call put
- ld b,18
-bt_empty: ld a,LIFE+1
- call put
- dec b
- jr nz,bt_empty
- ld a,LIFE+10
- call put
- ld a,1
- ldh ($4F),a
- ld hl,$9E20
- ld b,20
-bt_attr: ld a,7
- call put
- dec b
- jr nz,bt_attr
- pop af
- ldh ($4F),a
- ld a,($CE38)
-bt_whole: push af
- ld e,a
- call bt_cell
- pop af
- sub 8
- jr nc,bt_whole
- ld e,0
- call bt_cell
- ld a,(SCHEME)
- cp 5
- jr c,bt_known
- xor a
-bt_known: add a,a
- add a,a
- add a,a
- ld e,a
- ld d,0
- ld hl,life_colours
- add hl,de
- ld a,$B8
- ldh ($68),a
- ld b,8
-bt_shade: ld a,(hl+)
- ld c,a
- di
-bt_wait: ldh a,($41)
- and 2
- jr nz,bt_wait
- ld a,c
- ldh ($69),a
- ei
- dec b
- jr nz,bt_shade
- ld a,1
- ld ($CE3A),a
- ret
-bt_cell: ld a,e
- srl a
- srl a
- srl a
- cp 18
- jr c,bc_in
- ld a,17
-bc_in: ld c,a
- add a,$21
- ld l,a
- ld h,$9E
- ld a,c
- add a,a
- add a,a
- add a,a
- ld c,a
- ld a,($CE38)
- sub c
- jr nc,bc_some
- xor a
-bc_some: cp 9
- jr c,bc_put
- ld a,8
-bc_put: add a,LIFE+1
- ld c,a
- ldh a,($4F)
- push af
- xor a
- ldh ($4F),a
- ld a,c
- call put
- pop af
- ldh ($4F),a
- ret
-
 ending: ld hl,$CE3B
  ld a,(hl)
  cp 48
@@ -1621,10 +1397,6 @@ def source(chr_, nes_costs, slots):
     for name, rows in ARROWS.items(): add(name, bytes(int(r.replace("#", "1").replace(".", "0"), 2) for r in rows.split()) + bytes(8))
     add("?", bytes(int(r.replace("#", "1").replace(".", "0"), 2) for r in ".####... ##..##.. ....##.. ...##... ...##... ........ ...##... ........".split()) + bytes(8))
     add("items", *(sprite(0x8C + n) for n in range(16)))
-    # life of a boss: between white edges red (colour 2) up to n, dark (colour 3) after it
-    cell = lambda n: bytes(0xFF if y in (1, 6) else 0xFF & 0xFF >> n if 2 <= y <= 5 else 0 for y in range(8)) + bytes(0xFF if 2 <= y <= 5 else 0 for y in range(8))
-    cap = lambda bit: bytes(bit if 1 <= y <= 6 else 0 for y in range(8)) + bytes(8)
-    add("life", cap(1), *(cell(n) for n in range(9)), cap(0x80))
     if len(tiles) > 128: raise ValueError("too many tiles for the pause menu")
     grid = [[0] * 20 for _ in range(18)]; colour = [[4] * 20 for _ in range(18)]
 
@@ -1645,12 +1417,11 @@ def source(chr_, nes_costs, slots):
     for dark in range(5):
         for s in sets:
             for c in s: shades += sum((v * (4 - dark) // 4) << 5 * k for k, v in enumerate(rgb555(c))).to_bytes(2, "little")
-    data = {"menu_tiles": bytes(sum(grid, [])), "menu_attrs": bytes(sum(colour, [])), "menu_colours": shades, "options_text": bytes(letter(c) for c in "OPTIONS"), "saved_text": bytes(at[c] for c in "GAME SAVED"), "ask_text": bytes(at[c] for c in "ARE YOU SURE?YESNO"), "usual_map": schemes.USUAL,
-            "life_colours": schemes.pack(sum(([schemes.colour(s, 0x0F, False), schemes.colour(s, 0x30, False), schemes.colour(s, 0x16, True), schemes.colour(s, 0x06, True) if s not in ("GREEN", "GRAY") else schemes.colour(s, 0x0F, False)] for s in schemes.NAMES), []))}
+    data = {"menu_tiles": bytes(sum(grid, [])), "menu_attrs": bytes(sum(colour, [])), "menu_colours": shades, "options_text": bytes(letter(c) for c in "OPTIONS"), "saved_text": bytes(at[c] for c in "GAME SAVED"), "ask_text": bytes(at[c] for c in "ARE YOU SURE?YESNO"), "usual_map": schemes.USUAL}
     # the three saved games: a mark, 50 bytes from $0777, 224 bytes from $0600; the addresses are in the game's own routine
     code = re.sub(r"\bjr\b", "jp", CODE)
     for name, table in ("MAIN", 0), ("MORE", 6), ("MARK", 24):
         for n in range(3): code = code.replace(f"{name}{n}", str(slots[table // 2 + n] + 0x4000))
-    for a, b in {"SAVED_AT": 0x9C02 + SAVE_ROW * 32, "ITEM_AT1": 0x9C01 + ITEM_ROW * 32, "ITEM_AT2": 0x9C21 + ITEM_ROW * 32, "ITEM_AT3": 0x9C03 + ITEM_ROW * 32, "SAVE_AT1": 0x9C01 + SAVE_ROW * 32, "SAVE_AT2": 0x9C02 + SAVE_ROW * 32, "SAVE_AT3": 0x9C0E + SAVE_ROW * 32, "SAVE_ROW": SAVE_ROW, "SPELL_ROW": SPELL_ROW, "HEART": at["heart"], "MAGIC": at["magic"], "DIGIT": at["0"], "ARROW": at["arrow"], "LIFE": at["life"], "THE_END": 0xD000 + 24 * 32 + 24, "ITEMS": ITEM_ROW * 32 + 2 - 256, "COSTS": nes_costs - 0x4000, "RAWLOW": 0xCBC0, "SCHEME": CHOSEN + [o[0] for o in OPTIONS].index("COLORS"), "OPTION_AT": 5}.items():
+    for a, b in {"SAVED_AT": 0x9C02 + SAVE_ROW * 32, "ITEM_AT1": 0x9C01 + ITEM_ROW * 32, "ITEM_AT2": 0x9C21 + ITEM_ROW * 32, "ITEM_AT3": 0x9C03 + ITEM_ROW * 32, "SAVE_AT1": 0x9C01 + SAVE_ROW * 32, "SAVE_AT2": 0x9C02 + SAVE_ROW * 32, "SAVE_AT3": 0x9C0E + SAVE_ROW * 32, "SAVE_ROW": SAVE_ROW, "SPELL_ROW": SPELL_ROW, "HEART": at["heart"], "MAGIC": at["magic"], "DIGIT": at["0"], "ARROW": at["arrow"], "THE_END": 0xD000 + 24 * 32 + 24, "ITEMS": ITEM_ROW * 32 + 2 - 256, "COSTS": nes_costs - 0x4000, "RAWLOW": 0xCBC0, "SCHEME": CHOSEN + [o[0] for o in OPTIONS].index("COLORS"), "OPTION_AT": 5}.items():
         code = re.sub(rf"\b{a}\b", str(b), code)
     return code + "\n" + "\n".join(f"{n}:\n" + "\n".join("db " + ",".join(map(str, d[i:i + 16])) for i in range(0, len(d), 16)) for n, d in data.items()), b"".join(bytes(t[y // 2 + (y & 1) * 8] for y in range(16)) for t in tiles).ljust(2048, b"\0") + b"".join(schemes.tables())
