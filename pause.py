@@ -3,13 +3,16 @@ behind it, unseen, so the game's pause works as ever; while the menu is up the g
 
 It has a bank of its own: pause_tick at $4000 runs at the end of every update while $CBF0 is not 0, pause_keys at $4003
 when the controller is read, pause_row at $4006 adds OPTIONS to the screen that chooses a game, pause_options at $4009
-opens it, pause_dim at $400C darkens the colours at $CA20. Tiles at $6000.
+opens it, pause_colours at $400C turns the NES's colours into those at
+$CA20 and, for the map, $CE00 (schemes.py; lists at $6800, the map's at $6D00). Tiles at $6000.
 $CBF0 1 the scene fades out, 2 draw, 3 the menu fades in, 4 it is open, 5 it fades out, 6 the scene fades in, 7 to the
 game's screen for saving. $CBF1 updates in this state, $CBF2 darkness of the picture 0 to 4, $CBF3 the cursor is on SAVE (1) or QUIT (2),
 $CBF4 buttons before, $CBF5 buttons for the game, $CBF6 the cursor is on OPTIONS, $CBF7 buttons that the game does not
-see until they are let go, $CBF8 buttons now, $CBF9 QUIT was chosen, $CBFA OPTIONS was chosen."""
+see until they are let go, $CBF8 buttons now, $CBF9 QUIT was chosen, $CBFA OPTIONS was chosen, $CBFC the map's four more palettes are ready."""
 import re
+import schemes
 from nescolors import rgb555
+from options import CHOSEN, OPTIONS
 
 NAMES = "SHIELD JUMP HEAL FAIRY FIRE REFLECT ENIGMA THUNDER".split()     # places of the names; the letters come from the game
 LETTERS = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/"
@@ -21,7 +24,7 @@ CODE = """
  jp pause_keys
  jp pause_row
  jp pause_options
- jp pause_dim
+ jp pause_colours
 pause_tick: ld a,($CBF1)
  inc a
  ld ($CBF1),a
@@ -818,13 +821,151 @@ third_of: call frame
  ld ($CBF1),a
  ld a,4
  ret
-pause_dim: push bc
- push de
+pause_colours: ldh a,($A1)
+ and a
+ jr z,pc_lit
+ ld hl,$CA20
+ ld b,64
+ xor a
+ ld ($CBFC),a
+pc_black: ld (hl+),a
+ dec b
+ jr nz,pc_black
+ ret
+pc_lit: ld a,(SCHEME)
+ cp 5
+ jr c,pc_known
+ xor a
+pc_known: add a,$68
+ ld d,a
+ ld hl,$CA00
+ ld bc,$CA20
+pc_one: ld a,l
+ and 3
+ ld a,(hl)
+ jr nz,pc_own
+ ld a,($CA00)
+pc_own: and 63
+ add a,a
+ bit 4,l
+ jr z,pc_ground
+ or $80
+pc_ground: ld e,a
+ ld a,(de)
+ ld (bc),a
+ inc e
+ inc c
+ ld a,(de)
+ ld (bc),a
+ inc c
+ inc l
+ ld a,l
+ cp 32
+ jr nz,pc_one
+ ld a,d
+ sub $69
+ cp 2
+ jr nc,pc_outlined
+ ld a,($CA00)
+ cp $0F
+ jr z,pc_outlined
+ ld hl,$CA07
+ ld bc,$CA2C
+pc_tint: ld a,(hl)
+ cp $0F
+ jr nz,pc_not_black
  push hl
- ld a,($CBF2)
+ ld a,(bc)
+ inc c
+ ld l,a
+ ld a,(bc)
+ inc c
+ ld h,a
+ srl h
+ rr l
+ srl h
+ rr l
+ ld a,l
+ and $E7
+ ld (bc),a
+ inc c
+ ld a,h
+ and $1C
+ ld (bc),a
+ pop hl
+ dec c
+ dec c
+ dec c
+pc_not_black: ld a,c
+ add a,8
+ ld c,a
+ ld a,l
+ add a,4
+ ld l,a
+ cp $10
+ jr c,pc_tint
+pc_outlined: ld a,($C736)
+ cp 5
+ jr nz,pause_dim
+ ld a,d
+ sub $69
+ cp 2
+ jr nc,pc_same
+ ld hl,usual_map
+ ld bc,$CA00
+pc_usual: ld a,(bc)
+ cp (hl)
+ jr nz,pc_same
+ inc hl
+ inc c
+ bit 4,c
+ jr z,pc_usual
+ ld a,d
+ sub $68
+ rrca
+ rrca
+ ld l,a
+ ld h,$6D
+ ld de,$CA20
+ ld b,32
+ call pc_copy
+ ld de,$CE00
+ ld b,32
+ call pc_copy
+ jr pc_ready
+pc_same: ld de,$CE00
+ ld hl,$CA20
+ ld b,16
+ call pc_copy
+ ld hl,$CA38
+ ld b,8
+ call pc_copy
+ ld hl,$CA28
+ ld b,8
+ call pc_copy
+pc_ready: ld a,($CBF0)
+ sub 2
+ cp 4
+ ld a,0
+ jr c,pc_flag
+ inc a
+pc_flag: ld ($CBFC),a
+pause_dim: ld a,($CBF2)
+ and a
+ ret z
  ld e,a
  ld hl,$CA20
  ld b,32
+ call pd_1
+ ld hl,$CE00
+ ld b,16
+ jr pd_1
+pc_copy: ld a,(hl+)
+ ld (de),a
+ inc de
+ dec b
+ jr nz,pc_copy
+ ret
 pd_1: push bc
  ld a,(hl+)
  ld c,a
@@ -871,9 +1012,6 @@ pd_put: ld a,c
  pop bc
  dec b
  jr nz,pd_1
- pop hl
- pop de
- pop bc
  ret
 frame: ldh a,($44)
  cp 140
@@ -904,7 +1042,7 @@ def slots(prg):
 
 
 def source(chr_, nes_costs, slots):
-    """The code, and 2 KB of tiles from the game's pictures."""
+    """The code, 2 KB of tiles from the game's pictures, and the colour schemes."""
     page = 8 * 0x2000; bg = lambda t: chr_[page + 0x1000 + t * 16:][:16]; sprite = lambda t: chr_[page + t * 16:][:16]
     letter = lambda c: 0xF4 if c == " " else 0xCE if c == "/" else 0xD0 + int(c) if c.isdigit() else 0xDA + ord(c) - 65
     tiles, at = [bg(letter(c)) for c in LETTERS], {c: n for n, c in enumerate(LETTERS)}
@@ -936,11 +1074,11 @@ def source(chr_, nes_costs, slots):
     for dark in range(5):
         for s in sets:
             for c in s: shades += sum((v * (4 - dark) // 4) << 5 * k for k, v in enumerate(rgb555(c))).to_bytes(2, "little")
-    data = {"menu_tiles": bytes(sum(grid, [])), "menu_attrs": bytes(sum(colour, [])), "menu_colours": shades, "options_text": bytes(letter(c) for c in "OPTIONS"), "saved_text": bytes(at[c] for c in "GAME SAVED")}
+    data = {"menu_tiles": bytes(sum(grid, [])), "menu_attrs": bytes(sum(colour, [])), "menu_colours": shades, "options_text": bytes(letter(c) for c in "OPTIONS"), "saved_text": bytes(at[c] for c in "GAME SAVED"), "usual_map": schemes.USUAL}
     # the three saved games: a mark, 50 bytes from $0777, 224 bytes from $0600; the addresses are in the game's own routine
     code = re.sub(r"\bjr\b", "jp", CODE)
     for name, table in ("MAIN", 0), ("MORE", 6), ("MARK", 24):
         for n in range(3): code = code.replace(f"{name}{n}", str(slots[table // 2 + n] + 0x4000))
-    for a, b in {"SAVED_AT": 0x9C02 + SAVE_ROW * 32, "SAVE_ROW": SAVE_ROW, "SPELL_ROW": SPELL_ROW, "HEART": at["heart"], "MAGIC": at["magic"], "DIGIT": at["0"], "ARROW": at["arrow"], "ITEMS": ITEM_ROW * 32 + 2 - 256, "COSTS": nes_costs - 0x4000, "RAWLOW": 0xCBC0, "OPTION_AT": 5}.items():
+    for a, b in {"SAVED_AT": 0x9C02 + SAVE_ROW * 32, "SAVE_ROW": SAVE_ROW, "SPELL_ROW": SPELL_ROW, "HEART": at["heart"], "MAGIC": at["magic"], "DIGIT": at["0"], "ARROW": at["arrow"], "ITEMS": ITEM_ROW * 32 + 2 - 256, "COSTS": nes_costs - 0x4000, "RAWLOW": 0xCBC0, "SCHEME": CHOSEN + [o[0] for o in OPTIONS].index("COLORS"), "OPTION_AT": 5}.items():
         code = re.sub(rf"\b{a}\b", str(b), code)
-    return code + "\n" + "\n".join(f"{n}:\n" + "\n".join("db " + ",".join(map(str, d[i:i + 16])) for i in range(0, len(d), 16)) for n, d in data.items()), b"".join(bytes(t[y // 2 + (y & 1) * 8] for y in range(16)) for t in tiles).ljust(2048, b"\0")
+    return code + "\n" + "\n".join(f"{n}:\n" + "\n".join("db " + ",".join(map(str, d[i:i + 16])) for i in range(0, len(d), 16)) for n, d in data.items()), b"".join(bytes(t[y // 2 + (y & 1) * 8] for y in range(16)) for t in tiles).ljust(2048, b"\0") + b"".join(schemes.tables())

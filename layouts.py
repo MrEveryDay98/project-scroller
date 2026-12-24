@@ -260,10 +260,16 @@ cf_at: ld a,c
 cf_tiles: ld a,b
  and a
  jr z,cf_colours
+ ld a,($C736)
+ cp 5
+ jr z,cf_colours
  bit 0,c
  jr nz,cf_keep
 cf_colours: ld de,$C8C0
  call cf_attrs
+ ld a,($C736)
+ cp 5
+ call z,cf_map
  ld a,($CAC7)
  and a
  jr z,cf_keep
@@ -355,6 +361,24 @@ cf_copy: ld a,(hl+)
  inc e
  dec b
  jr nz,cf_copy
+ ret
+cf_map: push bc
+ push hl
+ ld hl,$C8A0
+ ld de,$C8C0
+ ld b,$CD
+cm_cell: ld a,(hl+)
+ ld c,a
+ ld a,(bc)
+ and a
+ jr z,cm_usual
+ ld (de),a
+cm_usual: inc e
+ ld a,l
+ cp $C0
+ jr nz,cm_cell
+ pop hl
+ pop bc
  ret
 cf_attrs: push bc
  push hl

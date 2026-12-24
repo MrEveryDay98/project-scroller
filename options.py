@@ -38,6 +38,7 @@ OPTIONS = [
     ("TITLE", "REDUX", [("OLD", ["Original Title Screen (Sword + Palette)"]), ("SWORD", ["Original Title Screen Sword"]),
                         ("COLORS", ["Original Title Screen Palette"]), ("REWORK", ["Reworked Title Screen"])], 0),
     ("GRAPHICS", "REDUX", [("NEW", ["New GFX"]), ("NES", ["Original NES GFX"]), ("REVILITY", ["Revility Edition Sprites"])], 0),
+    ("COLORS", "NES", [("DX", []), ("ORACLE", []), ("GREEN", []), ("GRAY", [])], 0),                              # schemes.py
 ]
 # These patches put a routine where today's Redux has one of its own: the first stops the game at a pause on the map, the
 # second breaks finding a Link doll. (NES bank, first and last address, empty place to put it)
@@ -81,7 +82,8 @@ class Options:
     what is not code; chosen: the values each option can have here."""
     def __init__(self, nes, folder=None):
         self.nes, self.images, self.data, self.names = nes, {}, {}, []
-        for g, (name, first, others, _) in enumerate(OPTIONS if folder else []):
+        for g, (name, first, others, _) in enumerate(OPTIONS):
+            if not folder: others = [o for o in others if not o[1]]
             self.names.append((name, [first] + [n for n, _ in others]))
             for v, (_, files) in enumerate(others, 1):
                 rom = nes

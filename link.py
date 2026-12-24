@@ -6,7 +6,7 @@ from collections import defaultdict
 from asm import assemble, shorten
 from discover import find
 from compiler import liveness, stack, groups, order, Emitter, label
-from nescolors import words as colours
+import schemes
 import runtime
 import layouts
 import sound
@@ -126,10 +126,8 @@ def build(nes, folder=None):
         size = len(assemble(t, 0x4000, dummy(t))[0]) + sum(3 * len(d[2]) for d in disp)
         parts.append((g, size, frozenset(wanted)))
     rt = re.sub(r"\bjr\b", "jp", runtime.SOURCE + HELPERS)       # shorten() makes the near ones short again
-    if not options.names: rt = rt.replace(" jp nz,to_options\n", "")
     hud = "hud_table: " + "\n".join(f"db {x},{n}" for x, n in runtime.hud_table())
-    col = colours(range(64)); hud += "\ncolours: " + "\n".join("db " + ",".join(str(v) for v in col[i:i + 16]) for i in range(0, 128, 16))
-    recorded, sample_table = samples.build(code.prg); cold_data = "\n" + sample_table + "\ndigits: " + "\n".join("db " + ",".join(map(str, runtime.digits()[i:i + 8])) for i in range(0, 136, 8))
+    recorded, sample_table = samples.build(code.prg); cold_data = "\ntile_looks: db " + ",".join(f"{t},{p}" for t, p in schemes.squares(code.prg)) + ",0,0\n" + sample_table + "\ndigits: " + "\n".join("db " + ",".join(map(str, runtime.digits()[i:i + 8])) for i in range(0, 136, 8))
     rt_size = len(assemble(rt + hud, 0x150, dummy(rt + hud))[0])
     room = 0x4000 - 0x150 - rt_size + 0x20                                 # short jumps make up for the stubs
     banks, zero = place(parts, tables, room); zero.start, zero.limit = 0x150, room

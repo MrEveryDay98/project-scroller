@@ -21,6 +21,7 @@ TEXT = {                                                       # two lines of up
     "BATTLE SONG": ("MUSIC IN FIGHTS ON", "THE ROAD"), "TEXT SOUND": ("SOUND OF TALKING", ""),
     "ITEM SOUND": ("SOUND OF SMALL", "ITEMS"), "LOW LIFE": ("ALARM WHEN LIFE", "IS LOW"),
     "TITLE": ("THE TITLE SCREEN", ""), "GRAPHICS": ("STYLE OF THE", "PICTURES"),
+    "COLORS": ("DX, ORACLE: AS ON", "THE GAME BOY COLOR"),
 }
 SIGNS = {"+": "........ ...#.... ...#.... .#####.. ...#.... ...#.... ........ ........", ":": "........ ..##.... ..##.... ........ ..##.... ..##.... ........ ........",
          ",": "........ ........ ........ ........ ..##.... ..##.... .##..... ........", ">": ".#...... .##..... .###.... .####... .###.... .##..... .#...... ........"}

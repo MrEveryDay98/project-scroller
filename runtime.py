@@ -1007,6 +1007,7 @@ wr_tile: push hl
  or l
  ld l,a
  ld a,(bc)
+ push bc
  ld c,a
  di
 wr_wait: ldh a,($41)
@@ -1014,7 +1015,60 @@ wr_wait: ldh a,($41)
  jr nz,wr_wait
  ld (hl),c
  ei
+ pop bc
+ ld a,($C736)
+ cp 5
+ call z,tile_look
  jr w2007_out
+tile_look: push de
+ ld a,(bc)
+ ld e,a
+ ld d,$CD
+ ld a,(de)
+ and a
+ jr nz,tl_put
+ ld a,b
+ or 3
+ ld d,a
+ ld a,b
+ and 3
+ swap a
+ ld e,a
+ ld a,c
+ and $80
+ swap a
+ or e
+ ld e,a
+ ld a,c
+ and $1C
+ rrca
+ rrca
+ or e
+ or $C0
+ ld e,a
+ ld a,(de)
+ bit 6,c
+ jr z,tl_upper
+ swap a
+tl_upper: bit 1,c
+ jr z,tl_left
+ rrca
+ rrca
+tl_left: and 3
+ or 8
+tl_put: ld d,a
+ di
+ ld a,1
+ ldh ($4F),a
+tl_wait: ldh a,($41)
+ and 2
+ jr nz,tl_wait
+ ld (hl),d
+ xor a
+ ldh ($4F),a
+ ei
+ pop de
+ ret
 wr_attr: ld a,l
  and $38
  rrca
@@ -1126,6 +1180,9 @@ cr3: ldh a,($41)
  ld a,l
  and 31
  jr nz,cr2
+ ld a,($C736)
+ cp 5
+ jr z,map_looks
  ld a,l
  sub 32
  ld l,a
@@ -1169,6 +1226,71 @@ cr5: push bc
  ldh ($4F),a
  pop af
  ldh ($FF),a
+ ret
+map_looks: ld a,l
+ sub 32
+ ld l,a
+ ld a,e
+ sub 32
+ ld e,a
+ ld a,c
+ ldh ($89),a
+ and $1C
+ add a,a
+ or $C0
+ ldh ($88),a
+ ldh a,($4F)
+ push af
+ ld a,1
+ ldh ($4F),a
+ ld b,$CD
+ml_four: push de
+ ld a,d
+ or 3
+ ld d,a
+ ldh a,($88)
+ ld e,a
+ inc a
+ ldh ($88),a
+ ld a,(de)
+ pop de
+ ld c,a
+ ldh a,($89)
+ and 2
+ ld a,c
+ jr z,ml_upper
+ swap a
+ml_upper: ldh ($8A),a
+ call ml_two
+ ldh a,($8A)
+ rrca
+ rrca
+ ldh ($8A),a
+ call ml_two
+ ld a,e
+ and 31
+ jr nz,ml_four
+ pop af
+ ldh ($4F),a
+ pop af
+ ldh ($FF),a
+ ret
+ml_two: call ml_one
+ml_one: ld a,(de)
+ inc e
+ ld c,a
+ ld a,(bc)
+ and a
+ jr nz,ml_own
+ ldh a,($8A)
+ and 3
+ or 8
+ml_own: ld c,a
+ml_wait: ldh a,($41)
+ and 2
+ jr nz,ml_wait
+ ld (hl),c
+ inc l
  ret
 cr_two: call cr_one
 cr_one: ldh a,($41)
@@ -1471,6 +1593,15 @@ vb_scrolled: ldh a,($A5)
  call vb_palette
  ld c,$6A
  call vb_palette
+ ld a,($CBFC)
+ and a
+ jr z,vb_nopal
+ xor a
+ ld ($CBFC),a
+ ld hl,$CE00
+ ld c,$68
+ ld a,$A0
+ call vb_palette4
 vb_nopal: ld a,6
  ldh ($FF),a
  ei
@@ -1633,6 +1764,7 @@ pp2: dec b
  inc c
  jr pp2
 vb_palette: ld a,$80
+vb_palette4:
  ldh (c),a
  inc c
  ld b,32
@@ -1701,41 +1833,9 @@ convert: ld a,1
  ldh ($A5),a
  dec a
  ldh ($96),a
- ld hl,$CA00
- ld de,$CA20
-conv1: ldh a,($A1)
- and a
- ld a,$0F
- jr nz,conv2
- ld a,l
- and 3
- jr z,conv0
- ld a,(hl)
- jr conv2
-conv0: ld a,($CA00)
-conv2: push hl
- add a,a
- ld c,a
- ld b,0
- ld hl,colours
- add hl,bc
- ld a,(hl+)
- ld (de),a
- inc e
- ld a,(hl)
- ld (de),a
- inc e
- pop hl
- inc l
- ld a,l
- cp 32
- jr nz,conv1
- ld a,($CBF2)
- and a
- ret z
  ldh a,($87)
  push af
- call to_dim
+ call to_colours
  pop af
  ldh ($87),a
  ret
@@ -1849,7 +1949,7 @@ bo1: ld (hl+),a
 bo2: ld a,$80
  ldh (c),a
  inc c
- ld b,32
+ ld b,64
 bo3: ldh a,($41)
  and 2
  jr nz,bo3
@@ -2201,7 +2301,7 @@ to_field: call farcall
 to_keys: call farcall
  db PAUSEBANK
  dw $4003
-to_dim: call farcall
+to_colours: call farcall
  db PAUSEBANK
  dw $400C
 to_tick: call farcall
@@ -2797,6 +2897,23 @@ looks3: bit 7,l
 looks4: ld (hl),a
  inc l
  jr nz,cold_looks
+ inc h
+ xor a
+looks5: ld (hl+),a
+ bit 0,h
+ jr nz,looks5
+ dec h
+ ld de,tile_looks
+looks6: ld a,(de)
+ inc de
+ ld l,a
+ ld a,(de)
+ inc de
+ and a
+ jr z,looks7
+ ld (hl),a
+ jr looks6
+looks7:
  ld a,$FF
  ldh ($A0),a
  ldh ($A3),a
