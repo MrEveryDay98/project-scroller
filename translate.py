@@ -59,6 +59,11 @@ def address(mode, arg):
 
 def expand(lines):
     """Write out the places in page 0 with an index. hl may still hold the place, or h the page."""
+    n = 0
+    while n + 4 <= len(lines):                                 # four shifts to the right
+        if lines[n:n + 4] == ["srl a"] * 4 and lines[n + 4:n + 5] != ["ld h,a"] and not (lines[n + 4:n + 5] or [""])[0].startswith(("jp", "rl", "rr", "adc", "sbc", "ldh")):
+            lines = lines[:n] + ["swap a", "and $0F"] + lines[n + 4:]
+        n += 1
     out, held, page = [], None, False
     for line in lines:
         if line.startswith("@zp"):

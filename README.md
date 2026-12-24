@@ -1,9 +1,9 @@
 # Project Scroller
 
 A Python program that converts the user's own NES ROM of a side-scrolling adventure, with a fan patch
-applied, into a Game Boy Color ROM. Early work: the menus, the first area, the
-overworld and a first fight run. There is no sound yet, fights are slower than on the NES, and the menus do not fit
-the screen.
+applied, into a Game Boy Color ROM. Early work: the first area, the overworld,
+fights, levelling up, dying and saving run. There is no sound yet, the busiest fights still skip a few frames, and
+menus and windows do not fit the screen.
 
 This repository holds code only: no ROMs, no game art, text or music, and no patch files.
 This is an unofficial fan project, not connected with Nintendo.
@@ -22,6 +22,8 @@ This is an unofficial fan project, not connected with Nintendo.
     python3 link.py patched.nes build/scroller.gbc
     WORK=build python3 tools/check_translate.py 0 5
     python3 tools/check_play.py patched.nes build/scroller.gbc
+    WORK=build python3 tools/check_blocks.py patched.nes 0 1
+    python3 tools/check_state.py patched.nes build/scroller.gbc "300 10:S 60 10:S 60 10:A 20 10:S 60 10:S 300" "60:R 6:B 30"
 
 The builder needs Python and `py65`; the checks also need `pyboy` and `cynes`. `patched.nes` is the ROM with the fan
 patch already applied. `check_play.py` plays the same buttons on the NES and on the build and compares every update.

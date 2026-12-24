@@ -42,7 +42,7 @@ farjump: ld a,d
  ldh a,($86)
  cp d
  jr z,farsame
- push af
+farpush: push af
  ld a,d
  ldh ($86),a
  ld ($2000),a
@@ -113,10 +113,15 @@ ji_look: add a,VECBANK
  ldh a,($86)
  ld ($2000),a
  ei
+ cp d
+ jr z,farsame
  ld a,d
+ and a
+ jr z,farsame
  inc a
- jr nz,farjump
- jp crash
+ jp z,crash
+ ldh a,($86)
+ jr farpush
 prgzero: ldh ($87),a
  pop hl
  ldh a,($85)
