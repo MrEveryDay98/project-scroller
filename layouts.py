@@ -260,14 +260,14 @@ cf_at: ld a,c
 cf_tiles: ld a,b
  and a
  jr z,cf_colours
- ld a,($C736)
+ ld a,($CE34)
  cp 5
  jr z,cf_colours
  bit 0,c
  jr nz,cf_keep
 cf_colours: ld de,$C8C0
  call cf_attrs
- ld a,($C736)
+ ld a,($CE34)
  cp 5
  call z,cf_map
  ld a,($CAC7)

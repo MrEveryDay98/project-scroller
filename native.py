@@ -840,6 +840,18 @@ M_loop: ld a,(hl-)
  jp L0_8A56
 """, 0)
 
+# how much life a boss has left: the blocks at the side are written as ever, but shown is a bar of its own (pause.py)
+for _bank, _at in (4, 0x9C45), (5, 0xA4E9):
+    native(_at, "STA:zpg LDY:imm LDA:zpx CLC", """
+ ld ($CE36),a
+ ld h,a
+ ld a,c
+ ld ($CE35),a
+ ld a,4
+ ld ($CE37),a
+ ld a,h
+SLOW""", _bank)
+
 # timers count down to 0
 native(0xC177, "LDA:abx BEQ:rel", """
  ld hl,$C501

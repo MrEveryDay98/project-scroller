@@ -1016,7 +1016,7 @@ wr_wait: ldh a,($41)
  ld (hl),c
  ei
  pop bc
- ld a,($C736)
+ ld a,($CE34)
  cp 5
  call z,tile_look
  jr w2007_out
@@ -1180,7 +1180,7 @@ cr3: ldh a,($41)
  ld a,l
  and 31
  jr nz,cr2
- ld a,($C736)
+ ld a,($CE34)
  cp 5
  jr z,map_looks
  ld a,l
@@ -1777,6 +1777,9 @@ vp1: ldh a,($41)
  jr nz,vp1
  ret
 stat: push af
+ ldh a,($45)
+ cp 135
+ jr z,st_life
 st1: ldh a,($41)
  and 3
  jr nz,st1
@@ -1795,6 +1798,16 @@ st_untitled:
  jr nz,st_bar
  ldh a,($D2)
  add a,16
+ ldh ($42),a
+ pop af
+ reti
+st_life: ldh a,($41)
+ and 3
+ jr nz,st_life
+ ld a,$8F
+ ldh ($40),a
+ xor a
+ ldh ($43),a
  ldh ($42),a
  pop af
  reti
@@ -1820,8 +1833,12 @@ st_bar: ldh a,($D5)
  ldh ($45),a
  pop af
  reti
-st_field:
- ld a,$97
+st_field: ld a,($CE3A)
+ and a
+ jr z,st_lifeless
+ ld a,135
+ ldh ($45),a
+st_lifeless: ld a,$97
  ldh ($40),a
  ldh a,($D1)
  ldh ($43),a
@@ -2067,11 +2084,23 @@ frame_end: ldh a,($C2)
  and a
  call z,to_sound
  call blanking
- ldh a,($C1)
- ld b,a
  ld a,($C736)
+ ld b,a
+ cp 5
+ ld a,0
+ jr nz,fe_no_map
+ ld a,($C76C)
+ cp 1
+ ld a,0
+ jr nz,fe_no_map
+ ld a,5
+fe_no_map: ld ($CE34),a
+ ldh a,($C1)
  cp b
  call nz,to_place
+ ld a,($CE37)
+ and a
+ call nz,to_boss
  ld a,($CBF0)
  and a
  jr nz,fe_pause
@@ -2086,9 +2115,10 @@ frame_end: ldh a,($C2)
  ld a,($C524)
  and a
  jr z,fe_game
+ ld a,($CE34)
+ and a
+ jr nz,fe_paused
  ld a,($C736)
- cp 5
- jr z,fe_paused
  cp $0B
  jr nz,fe_game
 fe_paused: xor a
@@ -2184,6 +2214,18 @@ fe_no_menu:
  jr nz,fe_side
  ld hl,framing
  ld a,($C736)
+ cp 5
+ jr nz,fe_not_end
+ ld a,($CE34)
+ and a
+ jr nz,fe_not_end
+ call to_ending
+ ld a,($CE3B)
+ ldh ($9B),a
+ ld a,72
+ ldh ($9C),a
+ jr fe_framed
+fe_not_end: ld a,($C736)
  cp 3
  jr z,fe_menu
  cp $10
@@ -2219,7 +2261,7 @@ fe_menu2: ld a,(hl+)
  ldh ($9B),a
  ld a,(hl)
  ldh ($9C),a
- ld b,a
+fe_framed: ld b,a
  ldh a,($91)
  add a,b
  jr c,fe_wrap
@@ -2318,6 +2360,12 @@ to_file: call farcall
 to_place: call farcall
  db PAUSEBANK
  dw $400F
+to_boss: call farcall
+ db PAUSEBANK
+ dw $4012
+to_ending: call farcall
+ db PAUSEBANK
+ dw $4015
 to_row: call farcall
  db PAUSEBANK
  dw $4006
@@ -2617,8 +2665,10 @@ sp2: ld b,a
  inc l
  ld a,(hl)
  dec l
+ cp $70
+ jr z,sp_block
  cp $6E
- ld a,b
+sp_block: ld a,b
  jr nz,sp3
  inc l
  inc l
@@ -2627,10 +2677,10 @@ sp2: ld b,a
  cp 16
  ld a,b
  jr nz,sp_not_life
- sub 24
- ld (de),a
- ld a,4
- jr sp_put
+ dec l
+ dec l
+ dec l
+ jr sp_skip
 sp_not_life: dec l
  dec l
  dec l
