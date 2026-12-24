@@ -15,7 +15,7 @@ import narrow
 import menu
 import pause
 import samples
-from options import Options
+from options import Options, repair
 from translate import HELPERS
 
 NAME = re.compile(r"\b(L\d_[0-9A-F]{4,5}|P_[0-9A-F]{4})\b")
@@ -96,7 +96,7 @@ def place(parts, tables, room, limit=0x3500):
 
 def build(nes, folder=None, tell=None):
     tell = tell or (lambda done, what: None); tell(0, "Reading the game's program")
-    prg, chr_ = nes[16:0x20010], nes[0x20010:0x40010]
+    nes = repair(nes); prg, chr_ = nes[16:0x20010], nes[0x20010:0x40010]
     options = Options(nes, folder); code, B = options.program(tell); _, drops, tied = stack(B); into, returns, ends = liveness(B, drops)
     em = Emitter(code, B, into, returns, ends, options); em.drops, em.by_bank = drops, defaultdict(set)
 

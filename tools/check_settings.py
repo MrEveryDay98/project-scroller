@@ -3,9 +3,9 @@ that has the same patches applied: check_settings.py REDUX-ROM PATCHES BUILD FOL
 import sys, os, random, json, shutil
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from settings import Options, battery
-from options import OPTIONS, RAWSEL, CHRSEL
+from options import OPTIONS, RAWSEL, CHRSEL, repair
 from pyboy import PyBoy
-nes = open(sys.argv[1], "rb").read(); o = Options(nes, sys.argv[2]); o.program(); part = int(sys.argv[5]); R = random.Random(part); wrong = 0
+nes = repair(open(sys.argv[1], "rb").read()); o = Options(nes, sys.argv[2]); o.program(); part = int(sys.argv[5]); R = random.Random(part); wrong = 0
 rom = f"{sys.argv[4]}/mix{part}.gbc"; shutil.copy(sys.argv[3], rom); gb = open(rom, "rb").read(); bank = lambda n, at, size: gb[n * 0x4000 + at:n * 0x4000 + at + size]
 code = {(7 if a >= 0xC000 else b) * 0x4000 + (a + x & 0x3FFF) for c in o.codes.values() for (b, a), i in c.ins.items() if a >= 0x8000 for x in range(i[3])}
 code |= {i for (g, _), d in o.data.items() if OPTIONS[g][3] for i in d}      # these are read as tables only

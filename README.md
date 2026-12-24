@@ -10,6 +10,9 @@ game from start to finish and a real Game Boy are not tested yet.
 The patch's own optional patches become options in the game: OPTIONS on the screen that chooses a game opens them, and they are kept in the
 battery memory. Two of them are repaired while building, as they overwrite code that the patch uses today.
 
+One trap of the original is repaired too (`repair` in `options.py`): when Thunder struck the last blow at the boss before the last one, it left
+no key and the player was shut in.
+
 This repository holds code only: no ROMs, no game art, text or music, and no patch files.
 This is an unofficial fan project, not connected with Nintendo.
 

@@ -77,6 +77,19 @@ def move(nes, rom, bank, start, end, to):
     return bytes(out)
 
 
+def repair(nes):
+    """The boss before the last one leaves the key to its room when it is beaten, but not when Thunder strikes the last blow: Thunder has
+    a routine of its own, which lacks the end of the boss's. The player is then shut in for good. This gives Thunder the same end."""
+    call, place = 16 + 0x122A, 16 + 0x2F00; end = [0x20, 0x26, 0xE7]                             # what Thunder did: the damage
+    checks = ([0xB5, 0xB6, 0xC9, 2], 0xD0), ([0xAD, 0x28, 7], 0xF0), ([0xB4, 0xA1, 0xC0, 0x22], 0xD0)    # beaten, a locked room, this boss
+    same = [0xA9, 1, 0x95, 0xB6, 0xA9, 0xFF, 0x99, 0x1D, 0x6E, 0x9D, 4, 5, 0x4A, 0x9D, 0x0E, 4, 0x60]
+    left = sum(len(c) + 2 for c, _ in checks) + len(same) - 1
+    for c, branch in checks: left -= len(c) + 2; end += c + [branch, left]
+    end += same
+    if list(nes[call:call + 3]) != [0x20, 0x26, 0xE7] or any(v != 0xFF for v in nes[place:place + len(end)]): raise ValueError("this is not the program that the repair is for")
+    out = bytearray(nes); out[call + 1:call + 3] = (0xAF00).to_bytes(2, "little"); out[place:place + len(end)] = bytes(end); return bytes(out)
+
+
 class Options:
     """images: {(option, setting): the whole patched ROM}; data: {(option, setting): {place in the program: byte}} for
     what is not code; chosen: the values each option can have here."""

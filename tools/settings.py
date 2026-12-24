@@ -3,7 +3,7 @@ writes OUT.gbc with a battery file that holds the settings, and OUT.nes with the
 instead of settings puts every option on that setting, or on its last one."""
 import sys, os, shutil
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-from options import Options
+from options import Options, repair
 
 
 def chosen(options, text):
@@ -19,7 +19,7 @@ def battery(values):
 
 
 if __name__ == "__main__":
-    nes = open(sys.argv[1], "rb").read(); o = Options(nes, sys.argv[2]); values = chosen(o, sys.argv[5]); rom = bytearray(nes); out = sys.argv[4]
+    nes = repair(open(sys.argv[1], "rb").read()); o = Options(nes, sys.argv[2]); values = chosen(o, sys.argv[5]); rom = bytearray(nes); out = sys.argv[4]
     for g, v in reversed(list(enumerate(values))):
         if v:
             for i, w in enumerate(o.images[g, v]):
