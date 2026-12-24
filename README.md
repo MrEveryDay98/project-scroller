@@ -4,8 +4,8 @@ A Python program that converts the user's own NES ROM of a side-scrolling advent
 applied, into a Game Boy Color ROM. Early work: menus, sound, the first area, the
 overworld, fights, levelling up, dying and saving run. Fights run at full speed, and new areas load
 about as fast as on the NES. Towns, houses, conversations, caves and palace rooms match the NES in the stretches tested, the first
-palace's boss from start to finish. Every palace room loads and runs for a while. The last two bosses and the ending do too. A whole
-game from start to finish and a real Game Boy are not tested yet.
+palace's boss from start to finish. Every palace room loads and runs for a while. A program has played a whole game from start
+to finish, with every update the same as on the NES. The game also runs on a real Game Boy Color.
 
 The patch's own optional patches become options in the game: OPTIONS on the screen that chooses a game opens them, and they are kept in the
 battery memory. Two of them are repaired while building, as they overwrite code that the patch uses today.
