@@ -64,7 +64,7 @@ def _encode(text, at, labels, final):
         return value(s) & 0xFF
 
     def word(s):
-        return value(s).to_bytes(2, "little")
+        return (value(s) & 0xFFFF).to_bytes(2, "little")
 
     if op == "db":
         return bytes(byte(a) for a in args)

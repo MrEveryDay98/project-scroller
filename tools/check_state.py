@@ -4,7 +4,7 @@ import sys, json, collections
 from py65.devices.mpu6502 import MPU
 from player import Player
 prg = open(sys.argv[1], "rb").read()[16:0x20010]; names = json.load(open(sys.argv[2] + ".json"))["names"]
-IGNORE = set(range(0x0C, 0x10)) | set(range(0x180, 0x200))     # scratch of the table jumps, and the stack
+LIMIT = int(sys.argv[5]) if len(sys.argv) > 5 else 60000; IGNORE = set(range(0x0C, 0x10)) | set(range(0x180, 0x200))     # scratch of the table jumps, and the stack
 
 
 class Nes:
@@ -37,7 +37,7 @@ class Nes:
         self.pad = pad; c = self.cpu; start = c.processorCycles; sp = c.sp; c.nmi(); n = 0
         while not (c.sp == sp and 0xC010 <= c.pc < 0xC01B):
             c.step(); n += 1
-            if n > 60000: return None                              # the game has begun to load another area
+            if n > LIMIT: return None                              # the game has begun to load another area
         return c.processorCycles - start + 513
 
 

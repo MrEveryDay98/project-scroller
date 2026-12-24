@@ -39,14 +39,20 @@ def reuse(lines):
 
 
 class Block:
-    def __init__(self, key): self.key, self.ins, self.jumps, self.calls, self.ret = key, [], [], [], False
+    """code = what the finder knows of its version of the program; choice = [(option and setting, or None, block)]"""
+    def __init__(self, key): self.key, self.ins, self.jumps, self.calls, self.ret, self.code, self.choice = key, [], [], [], False, None, None
 
 
-def blocks(code):
+def order(k):
+    """A block after the choice that leads to it; versions for other settings out of the way at the end."""
+    return k[0], k[1] >= 0x20000, k[1] & 0xFFFF, k[1]
+
+
+def blocks(code, whole=True):
     """Straight runs of instructions; jumps = where control goes next, calls = JSR targets."""
     out = {}; every = tuple(sorted(code.vectors))
     for key in sorted(k for k in code.leaders if k in code.ins):
-        b, a = key; B = out[key] = Block(key)
+        b, a = key; B = out[key] = Block(key); B.code = code
 
         def to(t, site):
             if t is None: return []
@@ -72,7 +78,7 @@ def blocks(code):
             if nxt not in code.ins: break
             if nxt in code.leaders: B.jumps = [nxt]; break
             a += n
-    for B in out.values():
+    for B in out.values() if whole else ():
         B.jumps = [j for j in B.jumps if j in out]; B.calls = [j for j in B.calls if j in out]
     return out
 
@@ -153,7 +159,8 @@ def hardware(a): return a is not None and (0x2000 <= a < 0x4020)
 
 class Emitter:
     """Writes the code of one block; wanted = tables copied into the bank, {(NES bank, first address)}."""
-    def __init__(self, code, B, into, returns, ends):
+    def __init__(self, code, B, into, returns, ends, options=None):
+        self.options, self.fixes = options, {}
         self.code, self.B, self.into, self.returns, self.ends = code, B, into, returns, ends
         self.junk = []                                        # guessed paths that turned out not to be code
 
@@ -162,13 +169,20 @@ class Emitter:
         return live | self.ends[x.key]
 
     def block(self, key, following):
+        self.code = self.B[key].code
         try: return self.whole(key, following)
         except ValueError as e:
             if any((key[0], a) in self.code.sure for a, _ in self.B[key].ins): raise
             self.junk.append((key, str(e))); return [label(key) + ":", "jp crash"]
 
     def whole(self, key, following):
-        x = self.B[key]; b = key[0]; after = [None] * len(x.ins); live = self.out_live(x)
+        x = self.B[key]; b = key[0]
+        if x.choice:
+            out = [label(key) + ":", "ld h,a"]
+            for o, t in x.choice:
+                if o is None: return out + ([f"jp {label(t)}"] if t != following else [])
+                out += [f"ld a,(${0xCBA0 + o[0]:04X})", f"cp {o[1]}", "ld a,h", f"jp z,{label(t)}"]
+        after = [None] * len(x.ins); live = self.out_live(x)
         for n in range(len(x.ins) - 1, -1, -1): after[n] = set(live); live = step(x.ins[n][1][0], live, x.ins[n][1][2])
         self.direct = {}; self.b = b
         SETS = {"LDA": "a", "TXA": "a", "TYA": "a", "AND": "a", "ORA": "a", "EOR": "a", "LDX": "c", "LDY": "e", "TAX": "c", "TAY": "e",
@@ -207,6 +221,11 @@ class Emitter:
         if nxt != following: out.append(f"jp {label(nxt)}" if nxt in self.B else "jp crash")
         return out
 
+    def fix(self, name):
+        """The call that finds the chosen version of a table, when options change it."""
+        if name not in self.fixes: self.fixes[name] = self.options.stub(int(name[1]), int(name[3:], 16)) if self.options else None
+        return [f"call F{name[1:]}"] if self.fixes[name] else []
+
     # places in memory
 
     def table(self, arg):
@@ -224,7 +243,7 @@ class Emitter:
             if arg >= 0x8000:
                 add = [f"add hl,{reg}"] if reg else []
                 if self.b == 7 and arg < 0xC000: return [f"ld hl,{h(arg - 0x4000)}"] + add + ["call rdprg"]
-                return [f"ld hl,{self.table(arg)}"] + add + ["ld l,(hl)"]
+                name = self.table(arg); return [f"ld hl,{name}"] + add + self.fix(name) + ["ld l,(hl)"]
         if mode == "iny":
             return [f"ldh ({h(TA)}),a", f"ld a,({h(0xC000 + arg)})", "ld l,a", f"ld a,({h(0xC000 + (arg + 1 & 255))})", "call rdiny"]
         return operand(mode, arg)
@@ -432,11 +451,11 @@ class Emitter:
         name, mode, arg, n = i; b = x.key[0]
         if (b, a) in self.code.hops:
             to, t = self.code.hops[b, a]
-            return [f"ld a,{to}", "ld ($C769),a", "ldh ($FF85),a", f"{'jp' if name == 'JMP' else 'call'} {label((to, t))}"]
+            return [f"ld a,{to}", "ld ($C769),a", "call swapbank", f"{'jp' if name == 'JMP' else 'call'} {label((to, t))}"]
         if name == "JSR":
             if arg in DISPATCH:
-                t = self.code.tables[b, a]; self.dispatch.append((x.key, a, t))
-                return (["ld a,($C73D)"] if arg == 0xD382 else []) + [f"ld hl,D{b}_{a:04X}", "jp dispatch"]
+                t = self.code.tables[b, a]; self.dispatch.append((x.key, a, t, self.code.far[7, a]))
+                return (["ld a,($C73D)"] if arg == 0xD382 else []) + [f"ld hl,D{label(x.key)[1:]}", "jp dispatch"]
             if (b, a) in self.code.moves: return ["call swapprg", f"jp {label((self.code.moves[b, a], a + n))}"]
             return [f"call {self.goal(arg, x, a)}"]
         if name == "JMP":
@@ -529,4 +548,4 @@ def groups(B, tied):
             if j[0] == k[0] and size[top(comp[k])] + size[top(comp[j])] < 0x1000: join(k, j)
     out = defaultdict(list)
     for k in B: out[top(comp[k])].append(k)
-    return [sorted(v) for v in out.values()]
+    return [sorted(v, key=order) for v in out.values()]

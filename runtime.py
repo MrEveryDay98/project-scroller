@@ -12,7 +12,8 @@ colours changed; $AF everything has to be copied again. $B0 pieces of the status
 $B1 layout of the menu on the screen (layouts.py), 0 for none; $B2 its next row to copy. $B3 the title's lower half is shown from the second
 map, $B4 its next row, $B5 $2000 as it was when
 the scroll was set, $B6/$B8 the address of that half, $B7 its
-first row of 60, $B9 its second byte follows. $BA someone is talking. Work memory: $C800 sprites, $CA00 NES palette, $CA20 its colours, bank 2 at $D000
+first row of 60, $B9 its second byte follows. $BA someone is talking. $BC/$BB banks that hold the data of the NES bank's first and
+second half, $BD/$BE those of bank 7. Work memory: $C800 sprites, $CA00 NES palette, $CA20 its colours, bank 2 at $D000
 the two NES screens."""
 
 SOURCE = """
@@ -20,7 +21,11 @@ start: di
  ld a,COLDBANK
  ld ($2000),a
  jp cold_start
-started: ldh ($86),a
+started: ld a,OPTBANK
+ ld ($2000),a
+ call $4000
+ ld a,1
+ ldh ($86),a
  ld ($2000),a
  ld sp,$D000
  ld bc,0
@@ -208,8 +213,11 @@ drop_plain: ldh a,($89)
  jp hl
 
 rdprg: ldh ($88),a
- ldh a,($85)
- add a,RAWBANK
+ bit 5,h
+ jr nz,rdprg_high
+ ldh a,($BC)
+ jr rdraw
+rdprg_high: ldh a,($BB)
 rdraw: di
  ld ($2000),a
  ld l,(hl)
@@ -237,8 +245,10 @@ rda_prg: cp $C0
  sub $40
  ld h,a
  add hl,de
- ldh a,($85)
- add a,RAWBANK
+ bit 5,h
+ ldh a,($BC)
+ jr z,rda_raw
+ ldh a,($BB)
 rda_raw: di
  ld ($2000),a
  ld l,(hl)
@@ -250,7 +260,10 @@ rda_raw: di
 rda_top: sub $80
  ld h,a
  add hl,de
- ld a,RAWBANK+7
+ bit 5,h
+ ldh a,($BD)
+ jr z,rda_raw
+ ldh a,($BE)
  jr rda_raw
 rdiny: cp 8
  jr nc,rdiny_far
@@ -280,7 +293,10 @@ rdiny_top: sub $80
  add hl,de
  ldh a,($84)
  ldh ($88),a
- ld a,RAWBANK+7
+ bit 5,h
+ ldh a,($BD)
+ jr z,rdraw
+ ldh a,($BE)
  jr rdraw
 
 flagsout: ldh ($84),a
@@ -313,11 +329,22 @@ flagsin: ldh ($84),a
 swapzero: xor a
  jr swapprg
 swapsaved: ld a,($C769)
-swapprg: ldh ($85),a
+swapprg: call swapbank
  xor a
  ldh ($81),a
  ldh ($82),a
  ldh ($80),a
+ ret
+swapbank: ldh ($85),a
+ add a,a
+ or $C0
+ ld l,a
+ ld h,$CB
+ ld a,(hl+)
+ ldh ($BC),a
+ ld a,(hl)
+ ldh ($BB),a
+ ldh a,($85)
  ret
 setctrl: and 3
  ld h,a
@@ -365,7 +392,7 @@ wm_ctrl: call setctrl
  jr wm_out
 wm_high: bit 5,h
  jr z,wm_out
- ldh ($85),a
+ call swapbank
 wm_out: pop af
  ret
 swapchr: srl a
@@ -386,15 +413,22 @@ swapchr: srl a
  ldh ($FF),a
  ldh a,($4F)
  push af
- bit 7,b
- jr nz,chr_all
- ld a,PATCHBANK
- ld ($2000),a
  ld a,b
  swap a
  or c
  ld l,a
- ld h,$28
+ ld a,c
+ or $D0
+ ld e,a
+ ld d,$CB
+ ld a,(de)
+ ld c,a
+ bit 7,b
+ jr nz,chr_all
+ ld a,PATCHBANK
+ ld ($2000),a
+ ld a,($CBE0)
+ ld h,a
  add hl,hl
  ld a,(hl+)
  ld h,(hl)
@@ -1561,6 +1595,10 @@ bl1: ldh a,($A1)
  ld a,1
  ldh ($96),a
  ret
+to_options: di
+ ld a,OPTBANK
+ ld ($2000),a
+ jp $4003
 to_sound: call farcall
  db COLDBANK
  dw cold_sound
@@ -1573,7 +1611,14 @@ frame_end: call to_sound
  cp 2
  jr c,fe_title
  ld b,0
-fe_title: ld a,b
+fe_title: ld a,($C736)
+ sub 3
+ cp 2
+ jr nc,fe_title2
+ ld a,($C0F5)
+ bit 5,a
+ jr nz,to_options
+fe_title2: ld a,b
  and a
  jr z,fe_untitled
  xor a
@@ -2165,12 +2210,16 @@ wait_ly: ldh a,($44)
  ldh ($40),a
  ldh ($0F),a
  ldh ($FF),a
+ ldh a,($4D)
+ bit 7,a
+ jr nz,cold_fast
  ld a,1
  ldh ($4D),a
  ld a,$30
  ldh ($00),a
  stop
  nop
+cold_fast:
  ld a,$0A
  ld ($0000),a
  xor a

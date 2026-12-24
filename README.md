@@ -5,6 +5,9 @@ applied, into a Game Boy Color ROM. Early work: menus, sound, the first area, th
 overworld, fights, levelling up, dying and saving run. The busiest fights still skip a few frames, and
 sampled sounds are left out. Towns, houses, conversations, caves and the first palace's opening rooms match the NES in the stretches tested; bosses and a real Game Boy are not tested yet.
 
+The patch's own optional patches become options in the game: SELECT on the title opens them, and they are kept in the
+battery memory. Two of them are repaired while building, as they overwrite code that the patch uses today.
+
 This repository holds code only: no ROMs, no game art, text or music, and no patch files.
 This is an unofficial fan project, not connected with Nintendo.
 
@@ -14,6 +17,7 @@ This is an unofficial fan project, not connected with Nintendo.
 - `translate.py`, `compiler.py`: turn 6502 code into Game Boy code
 - `runtime.py`: stands in for the NES's video, controller and interrupts, and handles calls between banks
 - `layouts.py`: how menus and windows are laid out on the smaller screen
+- `options.py`: reads the optional patches and keeps every version of what they change; `menu.py`: their screen
 - `narrow.py`: draws the opening story in narrower letters, made from the game's own font
 - `sound.py`: plays the NES's sound commands on the Game Boy's channels
 - `link.py`: packs it all into a 2 MB ROM
@@ -22,10 +26,13 @@ This is an unofficial fan project, not connected with Nintendo.
 
 ## Building and checking
 
-    python3 link.py patched.nes build/scroller.gbc
+    python3 link.py patched.nes build/scroller.gbc [folder with the optional .ips patches]
     WORK=build python3 tools/check_translate.py 0 5
     python3 tools/check_play.py patched.nes build/scroller.gbc
     WORK=build python3 tools/check_blocks.py patched.nes 0 1
+    WORK=build python3 tools/check_blocks.py patched.nes 0 1 4 patches      # every setting of every option
+    python3 tools/check_settings.py patched.nes patches build/scroller.gbc build 0 12
+    python3 tools/settings.py patched.nes patches build/scroller.gbc build/mix "TITLE=OLD"   # then compare mix.nes and mix.gbc
     python3 tools/check_state.py patched.nes build/scroller.gbc "300 10:S 60 10:S 60 10:A 20 10:S 60 10:S 300" "60:R 6:B 30"
 
 The builder needs Python and `py65`; the checks also need `pyboy` and `cynes`. `patched.nes` is the ROM with the fan
