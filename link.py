@@ -247,7 +247,7 @@ def build(nes, folder=None):
     t = menu.source(options, records, chr_); frozen, _ = assemble(t, 0x4000, {n: names[n] for n in ("swapbank", "swapchr")})
     if len(frozen) > 0x4000: raise ValueError("the bank of the options is too full")
     put(opt, 0, frozen); put(smp, 0, recorded)
-    t, tiles_ = pause.source(chr_, pause.costs(code.prg), pause.slots(code.prg)); frozen, _ = assemble(t, 0x4000, {n: names[n] for n in ("blackout", "convert", "to_options", "rdraw", "bar_again")})
+    t, tiles_ = pause.source(chr_, pause.costs(code.prg), pause.slots(code.prg)); frozen, _ = assemble(t, 0x4000, {n: names[n] for n in ("blackout", "convert", "to_options", "rdraw", "bar_again", "start")})
     if len(frozen) > 0x2000: raise ValueError("the bank of the pause menu is too full")
     put(pau, 0, frozen); put(pau, 0x2000, tiles_)
     # one bank for each NES bank: at the place of a jump target, the bank and address of its translation

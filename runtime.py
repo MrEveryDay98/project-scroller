@@ -2067,6 +2067,11 @@ frame_end: ldh a,($C2)
  and a
  call z,to_sound
  call blanking
+ ldh a,($C1)
+ ld b,a
+ ld a,($C736)
+ cp b
+ call nz,to_place
  ld a,($CBF0)
  and a
  jr nz,fe_pause
@@ -2310,6 +2315,9 @@ to_tick: call farcall
 to_file: call farcall
  db PAUSEBANK
  dw $4009
+to_place: call farcall
+ db PAUSEBANK
+ dw $400F
 to_row: call farcall
  db PAUSEBANK
  dw $4006
@@ -2829,6 +2837,17 @@ COLD = """
 cold_start: ld sp,$FFFE
  xor a
  ldh ($26),a
+ ldh a,($4D)
+ bit 7,a
+ jr z,wait_ly
+ xor a
+ ldh ($FF),a
+ ldh ($0F),a
+ ld c,$68
+ call bo2
+ ld c,$6A
+ call bo2
+ jr cold_fast
 wait_ly: ldh a,($44)
  cp 145
  jr nz,wait_ly
@@ -2836,9 +2855,6 @@ wait_ly: ldh a,($44)
  ldh ($40),a
  ldh ($0F),a
  ldh ($FF),a
- ldh a,($4D)
- bit 7,a
- jr nz,cold_fast
  ld a,1
  ldh ($4D),a
  ld a,$30
@@ -2949,7 +2965,15 @@ clear: xor a
  ret
 vclear: ld hl,$8000
  ld bc,$2000
- jr clear
+vc_wait: ldh a,($41)
+ and 2
+ jr nz,vc_wait
+ ld (hl+),a
+ dec bc
+ ld a,b
+ or c
+ jr nz,vc_wait
+ ret
 dma_code: db $E0,$46,$3E,$50,$3D,$20,$FD,$C9,0,0
 
 cold_crash: pop hl

@@ -5,10 +5,17 @@ It has a bank of its own: pause_tick at $4000 runs at the end of every update wh
 when the controller is read, pause_row at $4006 adds OPTIONS to the screen that chooses a game, pause_options at $4009
 opens it, pause_colours at $400C turns the NES's colours into those at
 $CA20 and, for the map, $CE00 (schemes.py; lists at $6800, the map's at $6D00). Tiles at $6000.
-$CBF0 1 the scene fades out, 2 draw, 3 the menu fades in, 4 it is open, 5 it fades out, 6 the scene fades in, 7 to the
-game's screen for saving. $CBF1 updates in this state, $CBF2 darkness of the picture 0 to 4, $CBF3 the cursor is on SAVE (1) or QUIT (2),
+$CBF0 1 the scene fades out, 2 draw, 3 the menu fades in, 4 it is open, 5 it fades out, 6 the scene fades in. $CBF1 updates in this state, $CBF2 darkness of the picture 0 to 4, $CBF3 the cursor is on SAVE (1), QUIT (2), YES (3) or NO (4),
 $CBF4 buttons before, $CBF5 buttons for the game, $CBF6 the cursor is on OPTIONS, $CBF7 buttons that the game does not
-see until they are let go, $CBF8 buttons now, $CBF9 QUIT was chosen, $CBFA OPTIONS was chosen, $CBFC the map's four more palettes are ready."""
+see until they are let go, $CBF8 buttons now, $CBF9 QUIT was chosen, $CBFA OPTIONS was chosen, $CBFC the map's four more palettes are ready.
+
+A saved game goes on in the town or palace it was saved in, or else in the last town. place at $400F runs when the
+game's mode changes: it remembers the places entered from the map, and when a saved game has begun it hands the place to
+the game as if the player had just walked onto it. $CE20 a saved game was chosen, $CE21 where the player is: 1 town,
+2 palace, 0 elsewhere; five bytes each (region, place, y, x, direction): $CE22 entered last, $CE28 last town ($CE27 there
+is one), $CE2D last palace. In the battery memory from $B740, 20 bytes a saved game: a sign, the sum of the saved game's
+bytes, 1 if a place follows, the place, 1 if a town follows, the town, experience, lives, the sum of all this. The sum of
+the saved game tells whether the two belong together, also after the game has copied one to another number."""
 import re
 import schemes
 from nescolors import rgb555
@@ -25,6 +32,7 @@ CODE = """
  jp pause_row
  jp pause_options
  jp pause_colours
+ jp place
 pause_tick: ld a,($CBF1)
  inc a
  ld ($CBF1),a
@@ -40,15 +48,7 @@ pause_tick: ld a,($CBF1)
  jr z,pt_open
  dec a
  jr z,pt_away
- dec a
- jr z,pt_back
- ld a,$88
- ld ($CBF5),a
- ld a,($C524)
- and a
- ret nz
- ld a,5
- call blackout
+ jr pt_back
 pt_end: xor a
  ld ($CBF0),a
  ld ($CBF2),a
@@ -96,7 +96,9 @@ pt_gone: xor a
  ldh ($B1),a
  call bar_again
  ld a,($CBF9)
- add a,6
+ and a
+ jp nz,start
+ ld a,6
  jr pt_state
 pt_back: ld a,($C736)
  cp 5
@@ -134,6 +136,19 @@ pt_open: ld a,($CBF4)
  and b
  ret z
  ld b,a
+ ld a,($CBF3)
+ cp 3
+ jr c,pt_plain
+ ld a,b
+ and $50
+ jr nz,unask
+ ld a,b
+ and $2F
+ jr z,pt_plain
+ ld a,($CBF3)
+ xor 7
+ jr pt_word
+pt_plain: ld a,b
  and $50
  jr nz,pt_close
  ld a,($CBF3)
@@ -143,7 +158,11 @@ pt_open: ld a,($CBF4)
  jr z,pt_side_by
  dec a
  jr z,save
- ld a,1
+ dec a
+ jr z,ask
+ dec a
+ jr nz,unask
+ ld a,2
  ld ($CBF9),a
 pt_close: ld a,5
  jr pt_state
@@ -221,6 +240,57 @@ pt_which: ld a,b
  ld ($CBF3),a
  jr cursor
 
+ask: ldh a,($4F)
+ push af
+ xor a
+ ldh ($4F),a
+ ld hl,ITEM_AT1
+ call ask_blank
+ ld hl,ITEM_AT2
+ call ask_blank
+ ld hl,SAVE_AT1
+ call ask_blank
+ ld hl,ITEM_AT3
+ ld de,ask_text
+ ld b,13
+ call ask_words
+ ld hl,SAVE_AT2
+ ld b,3
+ call ask_words
+ ld hl,SAVE_AT3
+ ld b,2
+ call ask_words
+ ld a,1
+ ldh ($4F),a
+ ld hl,ITEM_AT1
+ ld b,18
+ask_white: ld a,4
+ call put
+ dec b
+ jr nz,ask_white
+ pop af
+ ldh ($4F),a
+ ld a,4
+ jr pt_word
+ask_blank: ld b,18
+ask_1: xor a
+ call put
+ dec b
+ jr nz,ask_1
+ ret
+ask_words: ld a,(de)
+ inc de
+ call put
+ dec b
+ jr nz,ask_words
+ ret
+unask: ld a,$10
+ ld ($C0EF),a
+ call draw
+ ld a,2
+ ld ($CBF3),a
+ jr cursor
+
 save: ld a,($C772)
  ld b,a
  add a,a
@@ -258,6 +328,7 @@ save: ld a,($C772)
  pop de
  ld a,$A5
  ld (de),a
+ call keep
  ld a,$10
  ld ($C0EF),a
  ldh a,($4F)
@@ -530,7 +601,10 @@ cu_word: ld a,b
  sub 7
  ld c,a
  ld a,($CBF3)
- cp c
+ cp 3
+ jr c,cu_asked
+ sub 2
+cu_asked: cp c
  ld a,0
  jr nz,cu_mark
  inc a
@@ -648,14 +722,14 @@ ba_next: dec b
  pop af
  ret
 number: ld bc,1000
- call place
+ call tens
 number3: ld bc,100
- call place
+ call tens
  ld bc,10
- call place
+ call tens
  ld a,e
  jr digit
-place: ld a,$FF
+tens: ld a,$FF
 pl_1: inc a
  push af
  ld a,e
@@ -703,6 +777,8 @@ pk_play: ldh a,($9E)
  ldh a,($A1)
  and a
  jr nz,pk_no_file
+ inc a
+ ld ($CE20),a
  ld a,($CBF6)
  and a
  jr nz,pk_here
@@ -755,6 +831,234 @@ pk_mask: ld a,($CBF7)
  and b
  ldh ($9E),a
  pop bc
+ ret
+
+place: ld a,($C76C)
+ cp 2
+ ld a,($C736)
+ jr nz,pl_plays
+ cp $0B
+ ret nz
+ jr keep
+pl_plays: cp 5
+ jr z,pl_map
+ cp 6
+ jr z,pl_enter
+ cp $0B
+ jr z,pl_inside
+ cp $14
+ ret nz
+ ld hl,$CE20
+ ld a,(hl)
+ ld (hl),0
+ and a
+ ret z
+ jr load
+pl_map: xor a
+ ld ($CE21),a
+ ret
+pl_enter: ld hl,$CE22
+ ld a,($C706)
+ ld (hl+),a
+ ld a,($C748)
+ ld (hl+),a
+ ld a,($C073)
+ ld (hl+),a
+ ld a,($C074)
+ ld (hl+),a
+ ld a,($C562)
+ ld (hl),a
+ ret
+pl_inside: ld a,($C707)
+ and a
+ jr z,pl_map
+ cp 3
+ jr nc,pl_palace
+ ld a,1
+ ld ($CE21),a
+ ld ($CE27),a
+ ld de,$CE28
+ jr pl_copy
+pl_palace: ld a,2
+ ld ($CE21),a
+ ld de,$CE2D
+pl_copy: ld hl,$CE22
+pl_five: ld b,5
+ jr sv_copy
+
+keep: ld a,($C772)
+ cp 3
+ ret nc
+ call extra_at
+ push hl
+ call slot_sum
+ pop hl
+ push hl
+ ld a,76
+ ld (hl+),a
+ ld a,e
+ ld (hl+),a
+ ld a,d
+ ld (hl+),a
+ ld a,($CE21)
+ ld bc,$CE2D
+ cp 2
+ ld a,1
+ jr z,ke_place
+ ld bc,$CE28
+ ld a,($CE27)
+ke_place: ld (hl+),a
+ call ke_five
+ ld bc,$CE28
+ ld a,($CE27)
+ ld (hl+),a
+ call ke_five
+ ld a,($C775)
+ ld (hl+),a
+ ld a,($C776)
+ ld (hl+),a
+ ld a,($C700)
+ ld (hl+),a
+ ld d,h
+ ld e,l
+ pop hl
+ call extra_sum
+ ld (de),a
+ ret
+ke_five: ld d,5
+ke_1: ld a,(bc)
+ inc bc
+ ld (hl+),a
+ dec d
+ jr nz,ke_1
+ ret
+extra_at: ld c,a
+ add a,a
+ add a,a
+ add a,c
+ add a,a
+ add a,a
+ add a,$40
+ ld l,a
+ ld h,$B7
+ ret
+extra_sum: ld b,18
+ xor a
+es_1: add a,(hl)
+ inc hl
+ dec b
+ jr nz,es_1
+ ret
+slot_sum: ld a,($C772)
+ ld c,a
+ add a,a
+ add a,c
+ add a,a
+ ld c,a
+ ld b,0
+ ld hl,slots+2
+ add hl,bc
+ push hl
+ ld a,(hl+)
+ ld h,(hl)
+ ld l,a
+ ld de,0
+ ld b,50
+ call ss_1
+ pop hl
+ inc hl
+ inc hl
+ ld a,(hl+)
+ ld h,(hl)
+ ld l,a
+ ld b,224
+ss_1: ld a,(hl+)
+ add a,e
+ ld e,a
+ ld a,d
+ adc a,0
+ ld d,a
+ dec b
+ jr nz,ss_1
+ ret
+
+load: ld a,($C772)
+ cp 3
+ ret nc
+ call slot_sum
+ ld a,($C772)
+ ld b,3
+lo_try: push bc
+ push af
+ call extra_at
+ ld a,(hl)
+ cp 76
+ jr nz,lo_other
+ push hl
+ inc hl
+ ld a,(hl+)
+ cp e
+ jr nz,lo_not
+ ld a,(hl)
+ cp d
+ jr nz,lo_not
+ pop hl
+ push hl
+ call extra_sum
+ cp (hl)
+ jr nz,lo_not
+ pop hl
+ pop af
+ pop bc
+ inc hl
+ inc hl
+ inc hl
+ push hl
+ ld bc,6
+ add hl,bc
+ ld de,$CE27
+ ld b,6
+ call sv_copy
+ ld a,(hl+)
+ ld ($C775),a
+ ld a,(hl+)
+ ld ($C776),a
+ ld a,($C700)
+ cp (hl)
+ jr nc,lo_lives
+ ld a,(hl)
+ ld ($C700),a
+lo_lives: pop hl
+ ld a,(hl+)
+ and a
+ ret z
+ ld a,(hl+)
+ ld ($C706),a
+ ld ($C70A),a
+ ld a,(hl+)
+ ld ($C748),a
+ ld a,(hl+)
+ ld ($C073),a
+ ld a,(hl+)
+ ld ($C074),a
+ ld a,(hl)
+ ld ($C562),a
+ xor a
+ ld ($C707),a
+ ld ($C709),a
+ ld ($C736),a
+ ld a,6
+ ld ($C768),a
+ ret
+lo_not: pop hl
+lo_other: pop af
+ pop bc
+ inc a
+ cp 3
+ jr c,lo_next
+ xor a
+lo_next: dec b
+ jr nz,lo_try
  ret
 
 pause_row: ld hl,$D2C0
@@ -1053,6 +1357,7 @@ def source(chr_, nes_costs, slots):
     for name, full, empty in ("heart", 0xC7, 0xC8), ("magic", 0xC6, 0x97): add(name, bg(empty), *(mix(bg(full), bg(empty), n) for n in (2, 4, 6)), bg(full))
     for name, t in ("sword", 0xC9), ("spell", 0xFA), ("shield", 0xF8), ("key", 0xB9), ("crystal", 0xCD), ("doll", 0x96): add(name, bg(t))
     for name, rows in ARROWS.items(): add(name, bytes(int(r.replace("#", "1").replace(".", "0"), 2) for r in rows.split()) + bytes(8))
+    add("?", bytes(int(r.replace("#", "1").replace(".", "0"), 2) for r in ".####... ##..##.. ....##.. ...##... ...##... ........ ...##... ........".split()) + bytes(8))
     add("items", *(sprite(0x8C + n) for n in range(16)))
     if len(tiles) > 128: raise ValueError("too many tiles for the pause menu")
     grid = [[0] * 20 for _ in range(18)]; colour = [[4] * 20 for _ in range(18)]
@@ -1074,11 +1379,11 @@ def source(chr_, nes_costs, slots):
     for dark in range(5):
         for s in sets:
             for c in s: shades += sum((v * (4 - dark) // 4) << 5 * k for k, v in enumerate(rgb555(c))).to_bytes(2, "little")
-    data = {"menu_tiles": bytes(sum(grid, [])), "menu_attrs": bytes(sum(colour, [])), "menu_colours": shades, "options_text": bytes(letter(c) for c in "OPTIONS"), "saved_text": bytes(at[c] for c in "GAME SAVED"), "usual_map": schemes.USUAL}
+    data = {"menu_tiles": bytes(sum(grid, [])), "menu_attrs": bytes(sum(colour, [])), "menu_colours": shades, "options_text": bytes(letter(c) for c in "OPTIONS"), "saved_text": bytes(at[c] for c in "GAME SAVED"), "ask_text": bytes(at[c] for c in "ARE YOU SURE?YESNO"), "usual_map": schemes.USUAL}
     # the three saved games: a mark, 50 bytes from $0777, 224 bytes from $0600; the addresses are in the game's own routine
     code = re.sub(r"\bjr\b", "jp", CODE)
     for name, table in ("MAIN", 0), ("MORE", 6), ("MARK", 24):
         for n in range(3): code = code.replace(f"{name}{n}", str(slots[table // 2 + n] + 0x4000))
-    for a, b in {"SAVED_AT": 0x9C02 + SAVE_ROW * 32, "SAVE_ROW": SAVE_ROW, "SPELL_ROW": SPELL_ROW, "HEART": at["heart"], "MAGIC": at["magic"], "DIGIT": at["0"], "ARROW": at["arrow"], "ITEMS": ITEM_ROW * 32 + 2 - 256, "COSTS": nes_costs - 0x4000, "RAWLOW": 0xCBC0, "SCHEME": CHOSEN + [o[0] for o in OPTIONS].index("COLORS"), "OPTION_AT": 5}.items():
+    for a, b in {"SAVED_AT": 0x9C02 + SAVE_ROW * 32, "ITEM_AT1": 0x9C01 + ITEM_ROW * 32, "ITEM_AT2": 0x9C21 + ITEM_ROW * 32, "ITEM_AT3": 0x9C03 + ITEM_ROW * 32, "SAVE_AT1": 0x9C01 + SAVE_ROW * 32, "SAVE_AT2": 0x9C02 + SAVE_ROW * 32, "SAVE_AT3": 0x9C0E + SAVE_ROW * 32, "SAVE_ROW": SAVE_ROW, "SPELL_ROW": SPELL_ROW, "HEART": at["heart"], "MAGIC": at["magic"], "DIGIT": at["0"], "ARROW": at["arrow"], "ITEMS": ITEM_ROW * 32 + 2 - 256, "COSTS": nes_costs - 0x4000, "RAWLOW": 0xCBC0, "SCHEME": CHOSEN + [o[0] for o in OPTIONS].index("COLORS"), "OPTION_AT": 5}.items():
         code = re.sub(rf"\b{a}\b", str(b), code)
     return code + "\n" + "\n".join(f"{n}:\n" + "\n".join("db " + ",".join(map(str, d[i:i + 16])) for i in range(0, len(d), 16)) for n, d in data.items()), b"".join(bytes(t[y // 2 + (y & 1) * 8] for y in range(16)) for t in tiles).ljust(2048, b"\0") + b"".join(schemes.tables())
