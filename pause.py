@@ -863,7 +863,7 @@ pc_ground: ld e,a
  cp 32
  jr nz,pc_one
  ld a,d
- sub $69
+ sub $68
  cp 2
  jr nc,pc_outlined
  ld a,($CA00)
@@ -908,7 +908,7 @@ pc_outlined: ld a,($C736)
  cp 5
  jr nz,pause_dim
  ld a,d
- sub $69
+ sub $68
  cp 2
  jr nc,pc_same
  ld hl,usual_map

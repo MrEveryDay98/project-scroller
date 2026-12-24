@@ -38,7 +38,7 @@ OPTIONS = [
     ("TITLE", "REDUX", [("OLD", ["Original Title Screen (Sword + Palette)"]), ("SWORD", ["Original Title Screen Sword"]),
                         ("COLORS", ["Original Title Screen Palette"]), ("REWORK", ["Reworked Title Screen"])], 0),
     ("GRAPHICS", "REDUX", [("NEW", ["New GFX"]), ("NES", ["Original NES GFX"]), ("REVILITY", ["Revility Edition Sprites"])], 0),
-    ("COLORS", "NES", [("DX", []), ("ORACLE", []), ("GREEN", []), ("GRAY", [])], 0),                              # schemes.py
+    ("COLORS", "ORACLE", [("DX", []), ("NES", []), ("GREEN", []), ("GRAY", [])], 0),                              # schemes.py
 ]
 # These patches put a routine where today's Redux has one of its own: the first stops the game at a pause on the map, the
 # second breaks finding a Link doll. (NES bank, first and last address, empty place to put it)

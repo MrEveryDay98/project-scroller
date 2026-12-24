@@ -2,7 +2,8 @@
 
 It has a bank of its own: opt_start at $4000 reads the settings when the game starts, opt_menu at $4003 is the screen.
 Settings live in the battery memory at $B780 (the NES's $7780, which the game never uses): two signs, a byte for each
-option, their sum. Builds up to test 15 had them at $B680, which belongs to the third saved game: they are moved. $CBA0 the settings in use, $CBC0 and on the banks chosen, $CBE1 option at the cursor, $CBE2 first
+option, their sum. Builds up to test 15 had them at $B680, which belongs to the third saved game: they are moved. Build 16 had
+another second sign, and the colours in another order. $CBA0 the settings in use, $CBC0 and on the banks chosen, $CBE1 option at the cursor, $CBE2 first
 option in sight, $CBE3 buttons held, $CBE4 frames until a held button repeats."""
 import re
 from options import OPTIONS, CHOSEN, RAWSEL
@@ -21,7 +22,7 @@ TEXT = {                                                       # two lines of up
     "BATTLE SONG": ("MUSIC IN FIGHTS ON", "THE ROAD"), "TEXT SOUND": ("SOUND OF TALKING", ""),
     "ITEM SOUND": ("SOUND OF SMALL", "ITEMS"), "LOW LIFE": ("ALARM WHEN LIFE", "IS LOW"),
     "TITLE": ("THE TITLE SCREEN", ""), "GRAPHICS": ("STYLE OF THE", "PICTURES"),
-    "COLORS": ("DX, ORACLE: AS ON", "THE GAME BOY COLOR"),
+    "COLORS": ("ORACLE, DX: AS ON", "THE GAME BOY COLOR"),
 }
 SIGNS = {"+": "........ ...#.... ...#.... .#####.. ...#.... ...#.... ........ ........", ":": "........ ..##.... ..##.... ........ ..##.... ..##.... ........ ........",
          ",": "........ ........ ........ ........ ..##.... ..##.... .##..... ........", ">": ".#...... .##..... .###.... .####... .###.... .##..... .#...... ........"}
@@ -37,10 +38,24 @@ os_clear: ld (hl+),a
  jr nz,os_clear
  ld hl,$B780
  ld c,COUNT
+ ld d,80
  call os_load
  jr z,os_valid
- ld hl,$B680
+ ld hl,$B780
+ ld c,25
+ ld d,79
+ call os_load
+ jr nz,os_older
+ ld a,(CHOSEN+24)
+ cp 2
+ jr nz,os_newer
+ xor a
+ ld (CHOSEN+24),a
+os_newer: call os_store
+ jr os_valid
+os_older: ld hl,$B680
  ld c,24
+ ld d,79
  call os_load
  jr nz,os_none
  ld hl,$B680
@@ -126,7 +141,7 @@ os_load: ld a,(hl+)
  cp 83
  ret nz
  ld a,(hl+)
- cp 79
+ cp d
  ret nz
  ld de,CHOSEN
  ld b,0
@@ -143,7 +158,7 @@ os_read: ld a,(hl+)
 os_store: ld hl,$B780
  ld a,83
  ld (hl+),a
- ld a,79
+ ld a,80
  ld (hl+),a
  ld de,CHOSEN
  ld bc,COUNT

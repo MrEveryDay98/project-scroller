@@ -6,7 +6,7 @@ Under an open sky, black in the ground and in walls becomes a dark tone of their
 import colorsys
 from nescolors import rgb555, words
 
-NAMES = ["NES", "DX", "ORACLE", "GREEN", "GRAY"]
+NAMES = ["ORACLE", "DX", "NES", "GREEN", "GRAY"]                                 # as in options.py; the first two have a map of their own
 W, K = (31, 31, 31), (0, 0, 0)
 BRIGHT = {0x00: (13, 13, 16), 0x10: (22, 22, 24), 0x30: W, 0x20: W, 0x0F: K, 0x01: (3, 4, 20), 0x11: (3, 12, 28), 0x21: (12, 22, 31), 0x31: (22, 28, 31),
           0x02: (5, 4, 22), 0x12: (7, 13, 29), 0x22: (15, 24, 31), 0x32: (24, 28, 31), 0x03: (8, 4, 18), 0x23: (20, 13, 27), 0x13: (15, 7, 26), 0x06: (14, 4, 3), 0x16: (25, 7, 5), 0x26: (30, 18, 12),
