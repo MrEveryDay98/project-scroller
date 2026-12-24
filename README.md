@@ -3,7 +3,7 @@
 A Python program that converts the user's own NES ROM of a side-scrolling adventure, with a fan patch
 applied, into a Game Boy Color ROM. Early work: menus, sound, the first area, the
 overworld, fights, levelling up, dying and saving run. The busiest fights still skip a few frames, and
-sampled sounds are left out. Towns, caves and palaces are not tested yet.
+sampled sounds are left out. Towns, houses, conversations, caves and the first palace's opening rooms match the NES in the stretches tested; bosses and a real Game Boy are not tested yet.
 
 This repository holds code only: no ROMs, no game art, text or music, and no patch files.
 This is an unofficial fan project, not connected with Nintendo.

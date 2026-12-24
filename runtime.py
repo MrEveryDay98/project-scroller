@@ -12,7 +12,7 @@ colours changed; $AF everything has to be copied again. $B0 pieces of the status
 $B1 layout of the menu on the screen (layouts.py), 0 for none; $B2 its next row to copy. $B3 the title's lower half is shown from the second
 map, $B4 its next row, $B5 $2000 as it was when
 the scroll was set, $B6/$B8 the address of that half, $B7 its
-first row of 60, $B9 its second byte follows. Work memory: $C800 sprites, $CA00 NES palette, $CA20 its colours, bank 2 at $D000
+first row of 60, $B9 its second byte follows. $BA someone is talking. Work memory: $C800 sprites, $CA00 NES palette, $CA20 its colours, bank 2 at $D000
 the two NES screens."""
 
 SOURCE = """
@@ -1407,7 +1407,29 @@ st_untitled:
  ldh ($42),a
  pop af
  reti
-st_bar:
+st_bar: ldh a,($BA)
+ and a
+ jr z,st_field
+ ldh a,($45)
+ cp 95
+ jr z,st_field
+ ld a,$97
+ ldh ($40),a
+ push bc
+ ldh a,($9B)
+ ld b,a
+ ldh a,($99)
+ sub b
+ add a,76
+ ldh ($43),a
+ pop bc
+ ld a,32
+ ldh ($42),a
+ ld a,95
+ ldh ($45),a
+ pop af
+ reti
+st_field:
  ld a,$97
  ldh ($40),a
  ldh a,($99)
@@ -1707,7 +1729,13 @@ to_sprites: call farcall
 to_refresh: call farcall
  db COLDBANK
  dw cold_refresh
-fe_side: call camera
+fe_side: ld a,($C74C)
+ cp 2
+ ld a,0
+ jr c,fe_quiet
+ inc a
+fe_quiet: ldh ($BA),a
+ call camera
  ldh a,($9C)
  sub 16
  ldh ($9A),a
@@ -2080,10 +2108,23 @@ cam2: ld a,($C0CC)
 cam3: cp 97
  jr c,cam4
  ld a,96
-cam4: ld c,$9B
+cam4: ld b,a
+ ldh a,($BA)
+ and a
+ ld a,b
+ jr z,cam_set
+ cp 24
+ jr nc,cam_set
+ ld a,24
+cam_set: ld c,$9B
  call approach
- ld a,($C029)
- sub 64
+ ldh a,($BA)
+ and a
+ ld b,64
+ jr z,cam_calm
+ ld b,88
+cam_calm: ld a,($C029)
+ sub b
  jr nc,cam5
  xor a
 cam5: cp 32
