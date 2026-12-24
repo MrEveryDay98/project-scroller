@@ -8,7 +8,11 @@ copy, $A4 place in the status bar, $A5 colours ready, $A6 scratch, $A7 end of th
 passed during an update, up to 3, so the next ones start at once,
 $A9 height of the camera for sprites, $AA/$AB bits written to the cartridge chip.
 With the NES screens one above the other: $AC first of 60 rows on the map, $AD the map's row for it, $AE rows whose
-colours changed; $AF everything has to be copied again. $B0 pieces of the status bar still to copy. Work memory: $C800 sprites, $CA00 NES palette, $CA20 its colours, bank 2 at $D000
+colours changed; $AF everything has to be copied again. $B0 pieces of the status bar still to copy.
+$B1 layout of the menu on the screen (layouts.py), 0 for none; $B2 its next row to copy. $B3 the title's lower half is shown from the second
+map, $B4 its next row, $B5 $2000 as it was when
+the scroll was set, $B6/$B8 the address of that half, $B7 its
+first row of 60, $B9 its second byte follows. Work memory: $C800 sprites, $CA00 NES palette, $CA20 its colours, bank 2 at $D000
 the two NES screens."""
 
 SOURCE = """
@@ -540,7 +544,37 @@ k8: ldh ($9E),a
 w4016_done: pop af
  ret
 w4014: ret
-wapu: ret
+wapu: push af
+ ld a,l
+ add a,$88
+ ld l,a
+ ld h,$CA
+ pop af
+ ld (hl),a
+ inc l
+ bit 0,l
+ ret nz
+ bit 1,l
+ ret nz
+ push af
+ ld a,l
+ cp $8C
+ ld h,1
+ jr z,wapu_new
+ inc h
+ cp $90
+ jr z,wapu_new
+ ld h,4
+ cp $94
+ jr z,wapu_new
+ ld h,8
+ cp $98
+ jr nz,wapu_done
+wapu_new: ld a,($CAC0)
+ or h
+ ld ($CAC0),a
+wapu_done: pop af
+ ret
 w2000: ldh ($8F),a
  ldh ($8C),a
  ret
@@ -554,7 +588,9 @@ w2005: push af
  pop af
  ldh ($90),a
  ret
-w2005_y: pop af
+w2005_y: ldh a,($8F)
+ ldh ($B5),a
+ pop af
  ldh ($91),a
  ret
 w2006: push af
@@ -562,10 +598,29 @@ w2006: push af
  xor 1
  ldh ($92),a
  jr z,w2006_low
+ ldh a,($97)
+ and a
+ jr z,w2006_high
+ ldh a,($B6)
+ and a
+ jr nz,w2006_high
+ ld a,1
+ ldh ($B9),a
  pop af
+ ldh ($B6),a
+ push af
+w2006_high: pop af
  ldh ($93),a
  ret
-w2006_low: pop af
+w2006_low: ldh a,($B9)
+ and a
+ jr z,w2006_plain
+ xor a
+ ldh ($B9),a
+ pop af
+ ldh ($B8),a
+ push af
+w2006_plain: pop af
  ldh ($94),a
  ret
 ntplace: ldh a,($93)
@@ -800,6 +855,7 @@ at2: dec b
 copyrow: ld c,a
  call rowaddr
  ret c
+copyrow_at:
  ldh a,($FF)
  push af
  and 2
@@ -1105,7 +1161,18 @@ vblank: push af
  push hl
  ld a,$C8
  call $FFE0
- ldh a,($98)
+ ldh a,($B1)
+ and a
+ jr z,vb_usual
+ ld a,$9F
+ ldh ($40),a
+ xor a
+ ldh ($43),a
+ ldh ($42),a
+ dec a
+ ldh ($45),a
+ jr vb_scrolled
+vb_usual: ldh a,($98)
  and a
  jr z,vb_plain
  ld a,$9F
@@ -1116,7 +1183,19 @@ vblank: push af
  ld a,15
  ldh ($45),a
  jr vb_scrolled
-vb_plain: ld a,$97
+vb_plain: ldh a,($B3)
+ and a
+ jr z,vb_whole
+ ld a,$97
+ ldh ($40),a
+ ldh a,($99)
+ ldh ($43),a
+ ldh a,($9A)
+ ldh ($42),a
+ ld a,99
+ ldh ($45),a
+ jr vb_scrolled
+vb_whole: ld a,$97
  ldh ($40),a
  ldh a,($99)
  ldh ($43),a
@@ -1156,7 +1235,21 @@ vb_nopal: ld a,2
  call copycol
  ld a,$FF
  ldh ($A3),a
-vb_nocol: call hud_cells
+vb_nocol: ldh a,($B1)
+ and a
+ jr z,vb_bar
+ ldh a,($8D)
+ and a
+ jr nz,vb_menu
+ ldh a,($87)
+ push af
+ call to_refresh
+ call to_refresh
+ pop af
+ ldh ($87),a
+ jr vb_menu
+vb_bar: call hud_cells
+vb_menu:
  pop af
  ldh ($4F),a
  ldh a,($8D)
@@ -1254,6 +1347,16 @@ stat: push af
 st1: ldh a,($41)
  and 3
  jr nz,st1
+ ldh a,($B3)
+ and a
+ jr z,st_untitled
+ ld a,$9F
+ ldh ($40),a
+ ld a,156
+ ldh ($42),a
+ pop af
+ reti
+st_untitled:
  ldh a,($98)
  and a
  jr nz,st_bar
@@ -1394,7 +1497,26 @@ bl1: ldh a,($A1)
  ld a,1
  ldh ($96),a
  ret
-frame_end: call blanking
+to_sound: call farcall
+ db COLDBANK
+ dw cold_sound
+frame_end: call to_sound
+ call blanking
+ ldh a,($97)
+ ld b,a
+ ld a,($C736)
+ sub 3
+ cp 2
+ jr c,fe_title
+ ld b,0
+fe_title: ld a,b
+ and a
+ jr z,fe_untitled
+ xor a
+ ldh ($97),a
+ call title_rows
+ ld a,1
+fe_untitled: ldh ($B3),a
  ldh a,($98)
  ld b,a
  ldh a,($97)
@@ -1406,14 +1528,25 @@ fe_steady: ldh a,($97)
  ldh ($98),a
  xor a
  ldh ($97),a
+ call to_choose
+ ldh a,($B1)
+ and a
+ jr nz,to_sprites
  ldh a,($98)
  and a
  jr nz,fe_side
  ld hl,framing
  ld a,($C736)
- cp 5
- jr c,fe_menu
+ cp 3
+ jr z,fe_menu
+ cp 4
  ld a,4
+ jr nz,fe_menu
+ ld a,($CA00)
+ cp $0F
+ ld a,3
+ jr z,fe_menu
+ ld a,5
 fe_menu: add a,a
  add a,l
  ld l,a
@@ -1444,7 +1577,70 @@ fe_inside: ldh ($9A),a
  call rows
  jr fe_sprites
  jr fe_window
-framing: db 16,24,56,56,48,72,48,72,48,56
+framing: db 16,24,56,56,48,72,52,44,48,56,48,84
+title_rows: ldh a,($B6)
+ ld h,a
+ xor a
+ ldh ($B6),a
+ ldh a,($B8)
+ rlca
+ rlca
+ rlca
+ and 7
+ ld l,a
+ ld a,h
+ and 3
+ add a,a
+ add a,a
+ add a,a
+ or l
+ bit 3,h
+ jr z,tr_top
+ add a,30
+tr_top: ld b,a
+ ldh a,($B7)
+ cp b
+ ld a,b
+ ldh ($B7),a
+ jr nz,tr_first
+ ldh a,($B3)
+ and a
+ jr nz,tr_one
+tr_first:
+ xor a
+ ldh ($B4),a
+tr_all: call tr_one
+ ldh a,($B4)
+ and a
+ jr nz,tr_all
+ ret
+tr_one: ldh a,($B4)
+ ld b,a
+ inc a
+ and 7
+ ldh ($B4),a
+ ldh a,($B7)
+ add a,b
+ cp 60
+ jr c,tr_row
+ sub 60
+tr_row: ld c,a
+ ld a,b
+ rrca
+ rrca
+ rrca
+ ld l,a
+ ld h,$9C
+ jp copyrow_at
+to_choose: call farcall
+ db COLDBANK
+ dw cold_choose
+to_sprites: call farcall
+ db COLDBANK
+ dw cold_sprites
+to_refresh: call farcall
+ db COLDBANK
+ dw cold_refresh
 fe_side: call camera
  ldh a,($9C)
  sub 16
@@ -1491,8 +1687,12 @@ fe1: and 1
  ldh ($9D),a
  call refresh
  jr fe_sprites
-rows: ldh a,($8F)
- bit 1,a
+rows: ldh a,($B3)
+ and a
+ ldh a,($8F)
+ jr z,ro0
+ ldh a,($B5)
+ro0: bit 1,a
  ld a,0
  jr z,ro1
  ld a,30
@@ -1710,36 +1910,7 @@ sp2:
 sp_right: cp 160
  jr nc,sp_off
 sp_put: add a,8
- inc e
- ld (de),a
- dec l
- dec l
- ld a,(hl+)
- ld b,a
- and $FE
- inc e
- ld (de),a
- ld a,(hl+)
- push hl
- ld h,a
- and 3
- bit 0,b
- jr z,sa1
- or 8
-sa1: bit 5,h
- jr z,sa2
- or $80
-sa2: bit 6,h
- jr z,sa3
- or $20
-sa3: bit 7,h
- jr z,sa4
- or $40
-sa4: pop hl
- inc e
- ld (de),a
- inc e
- inc l
+ call sp_rest_of
  ld a,e
  cp 160
  jr z,sp_done
@@ -1774,6 +1945,37 @@ sp_clear:
 sp_done: ld a,e
  ldh ($A7),a
 sp_over: ret
+sp_rest_of: inc e
+ ld (de),a
+ dec l
+ dec l
+ ld a,(hl+)
+ ld b,a
+ and $FE
+ inc e
+ ld (de),a
+ ld a,(hl+)
+ push hl
+ ld h,a
+ and 3
+ bit 0,b
+ jr z,sa1
+ or 8
+sa1: bit 5,h
+ jr z,sa2
+ or $80
+sa2: bit 6,h
+ jr z,sa3
+ or $20
+sa3: bit 7,h
+ jr z,sa4
+ or $40
+sa4: pop hl
+ inc e
+ ld (de),a
+ inc e
+ inc l
+ ret
 refresh: ldh a,($4F)
  push af
  xor a
@@ -1914,6 +2116,7 @@ dma_copy: ld a,(hl+)
  ldh ($40),a
  ld a,3
  ldh ($FF),a
+ call snd_start
  ld a,1
  jp started
 clear: xor a

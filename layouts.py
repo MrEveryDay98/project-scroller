@@ -1,0 +1,439 @@
+"""How the menus and windows of the NES's 32-column screen are laid out on the Game Boy's 20 by 18 squares.
+
+A layout is 18 rows, each a NES row and the list of the 20 NES columns to show in it. Only empty squares are left out.
+Row BAR and BAR + 1 are the status bar; row or column None is black."""
+BAR = 0xFD
+none = [None]
+
+
+def run(a, b): return list(range(a, b + 1))
+
+
+FRAME = run(2, 20) + [29]                                              # both ends of the wide frame, and text at its left
+DATA = run(2, 14) + [16, 18, 20, 22, 24, 26, 29]            # cursor, Link, name, three levels
+HEAD = [2, 3, 6] + run(7, 12) + [14, 15] + run(18, 24) + [28, 29]     # the words above them
+MIDDLE = run(6, 25)
+KEYS = [4] + none * 3 + list(range(6, 28, 2)) + none * 4 + [28]        # letters without the gaps between them
+KEYFRAME = [4] + [10] * 18 + [28]
+BOX = none + [6] + run(8, 24) + [26]
+PANE = none * 3 + run(14, 27) + none * 3
+FULL = run(0, 19)
+
+SELECT = [(3, MIDDLE), (4, FRAME), (6, HEAD), (7, FRAME)] + [(r, DATA) for r in run(8, 15)] + [(17, FRAME), (18, FRAME), (19, FRAME), (21, FRAME), (22, FRAME), (23, FRAME)]
+REGISTER = [(2, run(5, 24)), (3, MIDDLE), (5, HEAD)] + [(r, DATA) for r in (6, 7, 8, 9, 10, 11, 13, 14)] + [(15, MIDDLE), (16, KEYFRAME)] + [(r, KEYS) for r in (18, 20, 22, 24)] + [(26, KEYFRAME)]
+COPY = [(2, MIDDLE), (3, MIDDLE), (5, HEAD)] + [(r, DATA) for r in run(6, 14)] + [(16, FRAME)] + [(r, BOX) for r in (19, 21, 23, 25, 27)]
+GO_ON = [(None, FULL)] * 7 + [(6, MIDDLE), (None, FULL), (8, MIDDLE)] + [(None, FULL)] * 8
+LEVEL = [(BAR, FULL), (BAR + 1, FULL), (None, FULL)] + [(r, PANE) for r in (6, 8, 10, 11, 12, 14, 15, 16, 17, 19, 20, 21, 22, 24, 25)]
+PAUSE = [(BAR, FULL), (BAR + 1, FULL), (None, FULL)] + [(r, PANE) for r in (6, 7, 9, 11, 13, 15, 17, 19, 21, 22, 23, 24, 25)] + [(None, FULL)] * 2
+ALL = [SELECT, REGISTER, COPY, GO_ON, LEVEL, PAUSE]
+
+
+def tables():
+    """Bytes for the bank of the start-up code: at 0, 256 bytes a layout; at $800, 64 bytes a list of columns."""
+    lists, out = [], bytearray(b"\xFF" * 0x1000)
+    for n, layout in enumerate(ALL):
+        if len(layout) != 18: raise ValueError(f"layout {n} has {len(layout)} rows")
+        for y, (row, cols) in enumerate(layout):
+            if len(cols) != 20: raise ValueError(f"layout {n}, row {y} has {len(cols)} columns")
+            if cols not in lists: lists.append(cols)
+            out[n * 256 + y] = 0xFF if row is None else row; out[n * 256 + 32 + y] = lists.index(cols)
+            if row is not None and row < 32: out[n * 256 + 64 + row] = y      # where a NES row went
+    if len(lists) > 32: raise ValueError("too many lists of columns")
+    for n, cols in enumerate(lists):
+        for x, c in enumerate(cols):
+            out[0x800 + n * 64 + x] = 64 if c is None else c
+            if c is not None and out[0x820 + n * 64 + c] == 0xFF: out[0x820 + n * 64 + c] = x      # where a column went
+    return bytes(out)
+
+
+CODE = """
+cold_choose: ld b,0
+ ld a,($C736)
+ cp 3
+ jr nc,ch1
+ inc a
+ ld b,a
+ jr ch_known
+ch1: cp 9
+ jr nz,ch2
+ ld b,4
+ jr ch_known
+ch2: cp $0B
+ jr nz,ch_known
+ ld a,($C524)
+ cp 5
+ jr nz,ch_known
+ ld a,($C74C)
+ cp 2
+ jr nc,ch_known
+ ld b,6
+ and a
+ jr z,ch3
+ dec b
+ch3: ldh a,($8F)
+ rrca
+ ldh a,($90)
+ ld c,a
+ rra
+ srl a
+ srl a
+ ld l,a
+ ld a,c
+ and 7
+ jr z,ch4
+ inc l
+ sub 8
+ch4: ld ($CAD4),a
+ ld a,l
+ and 63
+ ld ($CAD3),a
+ jr ch_set
+ch_known: xor a
+ ld ($CAD3),a
+ ld ($CAD4),a
+ch_set: ldh a,($B1)
+ cp b
+ ret z
+ ld a,b
+ ldh ($B1),a
+ ld a,8
+ ldh ($B0),a
+ ld a,b
+ and a
+ ret z
+ ld a,2
+ ldh ($FF),a
+ ldh a,($4F)
+ push af
+ xor a
+ch_rows: push af
+ call cold_row
+ pop af
+ inc a
+ cp 18
+ jr nz,ch_rows
+ pop af
+ ldh ($4F),a
+ ld a,3
+ ldh ($FF),a
+ ret
+cold_refresh: ld a,2
+ ldh ($FF),a
+ ldh a,($B2)
+ call cold_row
+ ldh a,($B2)
+ inc a
+ cp 18
+ jr c,rf_a
+ xor a
+rf_a: ldh ($B2),a
+ ret
+cold_row: ld c,a
+ ld l,a
+ ld h,0
+ add hl,hl
+ add hl,hl
+ add hl,hl
+ add hl,hl
+ add hl,hl
+ ld a,h
+ or $9C
+ ld h,a
+ push hl
+ ld a,$60
+ ld ($CAD6),a
+ ldh a,($B1)
+ dec a
+ add a,LAYOUT_HI
+ ld h,a
+ ld l,c
+ ld a,(hl)
+ ld ($CAD1),a
+ cp $FD
+ jr z,row_bar
+ cp $FE
+ jr z,row_bar
+ ld a,l
+ add a,32
+ ld l,a
+ ld a,(hl)
+ ld l,a
+ ld h,0
+ add hl,hl
+ add hl,hl
+ add hl,hl
+ add hl,hl
+ add hl,hl
+ add hl,hl
+ ld a,h
+ add a,LAYOUT_HI+8
+ ld h,a
+row_cell: push hl
+ ld a,($CAD1)
+ inc a
+ ld a,64
+ jr z,row_black
+ ld a,(hl)
+row_black: call cold_cell
+ call cold_keep
+ pop hl
+ inc hl
+ cp $88
+ jr nz,row_cell
+ jr row_show
+row_bar: sub $FD
+ ld hl,hud_table+1
+ jr z,bar_first
+ ld de,40
+ add hl,de
+bar_first: ld a,($CAD3)
+ push af
+ xor a
+ ld ($CAD3),a
+bar_cell: push hl
+ ld a,(hl)
+ ld c,a
+ rlca
+ rlca
+ rlca
+ and 7
+ ld ($CAD1),a
+ ld a,c
+ and 31
+ call cold_cell
+ call cold_keep
+ pop hl
+ inc hl
+ inc hl
+ cp $88
+ jr nz,bar_cell
+ pop af
+ ld ($CAD3),a
+row_show: pop hl
+ xor a
+ ldh ($4F),a
+ ld de,$CA60
+ call row_put
+ ld a,l
+ sub 20
+ ld l,a
+ ld a,1
+ ldh ($4F),a
+ ld de,$CA61
+ call row_put
+ xor a
+ ldh ($4F),a
+ ret
+row_put: ld b,20
+rp1: ld a,(de)
+ ld c,a
+rp2: ldh a,($41)
+ and 2
+ jr nz,rp2
+ ld (hl),c
+ inc l
+ inc e
+ inc e
+ dec b
+ jr nz,rp1
+ ret
+cold_keep: ld a,($CAD6)
+ ld l,a
+ ld h,$CA
+ ld (hl),d
+ inc l
+ ld (hl),e
+ inc l
+ ld a,l
+ ld ($CAD6),a
+ ret
+cold_cell: cp 64
+ jr nc,cell_black
+ ld hl,$CAD3
+ add a,(hl)
+ and 63
+ ld b,a
+ ld a,($CAD1)
+ ld c,a
+ rrca
+ rrca
+ rrca
+ ld l,a
+ and 3
+ or $D0
+ ld h,a
+ bit 5,b
+ jr z,cell1
+ set 2,h
+cell1: ld a,l
+ and $E0
+ ld l,a
+ ld a,b
+ and 31
+ or l
+ ld l,a
+ ld d,(hl)
+ ld a,h
+ or 3
+ ld h,a
+ ld a,c
+ and $1C
+ add a,a
+ or $C0
+ ld l,a
+ ld a,b
+ rrca
+ rrca
+ and 7
+ or l
+ ld l,a
+ ld a,(hl)
+ bit 1,c
+ jr z,cell2
+ swap a
+cell2: bit 1,b
+ jr z,cell3
+ rrca
+ rrca
+cell3: and 3
+ call attr_bits
+ ld e,a
+ ret
+cell_black: ld d,$F4
+ xor a
+ call attr_bits
+ ld e,a
+ ret
+cold_sprites: ld hl,$C200
+ ld de,$C800
+ ldh a,($8E)
+ and $10
+ jp z,ls_rest
+ls_one: ld a,(hl)
+ cp $EF
+ jr nc,ls_skip
+ cp 32
+ jr nc,ls_field
+ ldh a,($B1)
+ cp 5
+ ld a,(hl)
+ jr c,ls_field
+ cp 15
+ jr c,ls_skip
+ inc a
+ ld (de),a
+ ld b,16
+ ld a,l
+ cp $F8
+ jr nz,ls_bar
+ ld b,8
+ls_bar: inc l
+ inc l
+ inc l
+ ld a,(hl)
+ cp 96
+ jr nc,ls_out
+ sub b
+ jr c,ls_out
+ add a,8
+ jr ls_put
+ls_field: inc a
+ ld c,a
+ push hl
+ rrca
+ rrca
+ rrca
+ and 31
+ add a,64
+ ld l,a
+ ldh a,($B1)
+ dec a
+ add a,LAYOUT_HI
+ ld h,a
+ ld a,(hl)
+ cp $FF
+ jr z,ls_none
+ ld b,a
+ add a,32
+ ld l,a
+ ld a,(hl)
+ ld ($CAD7),a
+ ld a,b
+ add a,a
+ add a,a
+ add a,a
+ ld b,a
+ ld a,c
+ and 7
+ add a,b
+ add a,16
+ ld (de),a
+ pop hl
+ inc l
+ inc l
+ inc l
+ ld a,($CAD4)
+ add a,(hl)
+ ld c,a
+ push hl
+ ld a,($CAD7)
+ ld l,a
+ ld h,0
+ add hl,hl
+ add hl,hl
+ add hl,hl
+ add hl,hl
+ add hl,hl
+ add hl,hl
+ ld a,h
+ add a,LAYOUT_HI+8
+ ld h,a
+ ld a,c
+ rrca
+ rrca
+ rrca
+ and 31
+ add a,32
+ add a,l
+ ld l,a
+ ld a,(hl)
+ pop hl
+ cp $FF
+ jr z,ls_out
+ add a,a
+ add a,a
+ add a,a
+ ld b,a
+ ld a,c
+ and 7
+ add a,b
+ add a,8
+ls_put: call sp_rest_of
+ ld a,e
+ cp 160
+ ret z
+ ld a,l
+ and a
+ jr nz,ls_one
+ jr ls_rest
+ls_none: pop hl
+ jr ls_skip
+ls_out: ld a,l
+ and $FC
+ ld l,a
+ls_skip: ld a,l
+ add a,4
+ ld l,a
+ jr nz,ls_one
+ls_rest: xor a
+ ld (de),a
+ inc e
+ inc e
+ inc e
+ inc e
+ ld a,e
+ cp 160
+ jr c,ls_rest
+ ldh ($A7),a
+ ret
+"""

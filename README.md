@@ -1,9 +1,9 @@
 # Project Scroller
 
 A Python program that converts the user's own NES ROM of a side-scrolling adventure, with a fan patch
-applied, into a Game Boy Color ROM. Early work: the first area, the overworld,
-fights, levelling up, dying and saving run. There is no sound yet, the busiest fights still skip a few frames, and
-menus and windows do not fit the screen.
+applied, into a Game Boy Color ROM. Early work: menus, sound, the first area, the
+overworld, fights, levelling up, dying and saving run. The busiest fights still skip a few frames, sampled sounds are
+left out, and the lines of the opening story are wider than the screen. Towns, caves and palaces are not tested yet.
 
 This repository holds code only: no ROMs, no game art, text or music, and no patch files.
 This is an unofficial fan project, not connected with Nintendo.
@@ -13,6 +13,8 @@ This is an unofficial fan project, not connected with Nintendo.
 - `discover.py`: finds the code in the NES program by following it from its entry points
 - `translate.py`, `compiler.py`: turn 6502 code into Game Boy code
 - `runtime.py`: stands in for the NES's video, controller and interrupts, and handles calls between banks
+- `layouts.py`: how menus and windows are laid out on the smaller screen
+- `sound.py`: plays the NES's sound commands on the Game Boy's channels
 - `link.py`: packs it all into a 2 MB ROM
 - `asm.py`, `nescolors.py`: from [project-seasonal](https://github.com/MrEveryDay98/project-seasonal)
 - `tools/`: checks, and tools for finding faults
