@@ -8,6 +8,7 @@ from nescolors import words as colours
 import runtime
 import layouts
 import sound
+import narrow
 from translate import HELPERS
 
 NAME = re.compile(r"\b(L\d_[0-9A-F]{4}|P_[0-9A-F]{4})\b")
@@ -79,7 +80,7 @@ def build(nes):
     where = {k: b.number for b in banks + [zero] for k in b.blocks}
     raw = len(banks) + 1; gfx, vec, cold, patch = raw + 8, raw + 16, raw + 24, raw + 25
     entry = {"ENTRY_NMI": (7, prg[0x1FFFA] | prg[0x1FFFB] << 8), "ENTRY_RESET": (7, prg[0x1FFFC] | prg[0x1FFFD] << 8)}
-    names = {"RAWBANK": raw, "CHRBANK": gfx, "VECBANK": vec, "PATCHBANK": patch, "COLDBANK": cold, "LAYOUT_HI": 0x60, "FARRET_LO": 0, "FARRET_HI": 0}
+    names = {"RAWBANK": raw, "CHRBANK": gfx, "VECBANK": vec, "PATCHBANK": patch, "COLDBANK": cold, "LAYOUT_HI": 0x60, "FONT_HI": 0x70, "FARRET_LO": 0, "FARRET_HI": 0}
 
     def compose(bank):
         t, wanted, disp = text(bank.blocks); has = set(bank.blocks); by = {label(k): k for k in B}
@@ -134,7 +135,7 @@ def build(nes):
         t, win, wanted = made[b.number]; own = set(re.findall(r"^(\w+):", t, re.M))
         made[b.number] = shorten(t, b.start, {n: 0x4000 for n in re.findall(r"[A-Za-z_]\w*", t) if n not in own}), win, wanted
     # sizes do not depend on addresses, so one round finds every address and the next writes the code
-    text_cold = re.sub(r"\bjr\b", "jp", runtime.COLD + layouts.CODE + sound.CODE) + cold_data
+    text_cold = re.sub(r"\bjr\b", "jp", runtime.COLD + layouts.CODE + sound.CODE + narrow.CODE) + cold_data
     names.update({k: v for k, v in assemble(text_cold, 0x4000, dummy(text_cold))[1].items() if k.startswith("cold_")})
     sizes = {}
     for round_ in (0, 1):
@@ -165,7 +166,7 @@ def build(nes):
     put(0, 0x150, final[0])
     for b in banks: put(b.number, 0, final[b.number])
     if len(frozen) > 0x2000: raise ValueError("the start-up bank is too full")
-    put(cold, 0, frozen); put(cold, 0x2000, layouts.tables())
+    put(cold, 0, frozen); put(cold, 0x2000, layouts.tables()); put(cold, 0x3000, narrow.font(chr_, 1))
     for b in range(8): put(raw + b, 0, prg[b * 0x4000:(b + 1) * 0x4000])
     tiles = bytearray()
     for i in range(0, len(chr_), 16):

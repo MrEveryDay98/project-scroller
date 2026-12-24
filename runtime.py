@@ -1050,7 +1050,12 @@ ar2: ldh a,($41)
  ret
 attr_bits: push hl
  ld l,a
+ ldh a,($B3)
+ and a
  ldh a,($8F)
+ jr z,ab1
+ ldh a,($B5)
+ab1:
  and $10
  rrca
  or l
@@ -1186,7 +1191,7 @@ vb_usual: ldh a,($98)
 vb_plain: ldh a,($B3)
  and a
  jr z,vb_whole
- ld a,$97
+ ld a,$87
  ldh ($40),a
  ldh a,($99)
  ldh ($43),a
@@ -1575,9 +1580,12 @@ fe_inside: ldh ($9A),a
  add a,b
  ldh ($99),a
  call rows
+ ldh a,($B3)
+ and a
+ call nz,to_narrow
  jr fe_sprites
  jr fe_window
-framing: db 16,24,56,56,48,72,52,44,48,56,48,84
+framing: db 16,24,56,56,48,72,48,44,48,56,48,84
 title_rows: ldh a,($B6)
  ld h,a
  xor a
@@ -1606,7 +1614,9 @@ tr_top: ld b,a
  ldh a,($B3)
  and a
  jr nz,tr_one
-tr_first:
+tr_first: ldh a,($B3)
+ and a
+ call z,to_low
  xor a
  ldh ($B4),a
 tr_all: call tr_one
@@ -1632,6 +1642,12 @@ tr_row: ld c,a
  ld l,a
  ld h,$9C
  jp copyrow_at
+to_low: call farcall
+ db COLDBANK
+ dw cold_low
+to_narrow: call farcall
+ db COLDBANK
+ dw cold_narrow
 to_choose: call farcall
  db COLDBANK
  dw cold_choose
