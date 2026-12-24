@@ -14,7 +14,9 @@ map, $B4 its next row, $B5 $2000 as it was when
 the scroll was set, $B6/$B8 the address of that half, $B7 its
 first row of 60, $B9 its second byte follows. $BA someone is talking. $BC/$BB banks that hold the data of the NES bank's first and
 second half, $BD/$BE those of bank 7. $BF a window is open, being
-opened or closed: the scene behind it stays as it is. $C0 updates until a new picture is shown, $C1 the
+opened or closed: the scene behind it stays as it is. $C0 updates until a new picture is shown; until then
+nothing is drawn, updates follow each other at once ($C2 set: one without sound, which keeps to the screen's pace) and
+cold_field draws all of it at the end. $C1 the
 game's mode before. $C3 end of the
 other sprite list, $C4-$C6 the recorded sound that plays (samples.py; its timer may interrupt everything except the
 loading of graphics, so $86 is always set before the bank is changed for longer). A boss's life, sprites with tile $6E at x 16, goes to the left edge of the screen. $D0-$D7 what is on the screen, taken over at once when an update has ended (show): split, scroll,
@@ -232,6 +234,128 @@ rdraw: di
  ei
  ldh a,($88)
  ret
+rawcopy: ldh a,($BC)
+ bit 5,h
+ jr z,rc_low
+ ldh a,($BB)
+rc_low: ldh ($88),a
+ ldh a,($86)
+ push af
+ ldh a,($88)
+ ldh ($86),a
+ ld ($2000),a
+rc_byte: ld a,(hl+)
+ ld (de),a
+ inc de
+ dec bc
+ ld a,b
+ or c
+ jr nz,rc_byte
+ pop af
+ ldh ($86),a
+ ld ($2000),a
+ ret
+column: ldh a,($86)
+ push af
+co_one: ld a,c
+ ld ($C001),a
+ ld hl,$C464
+ add hl,bc
+ ld d,(hl)
+ ldh a,($BC)
+ ldh ($86),a
+ ld ($2000),a
+ ld a,d
+ rlca
+ rlca
+ and 3
+ add a,a
+ ld l,a
+ ld h,$45
+ ld a,(hl+)
+ ld h,(hl)
+ ld l,a
+ ld ($C00E),a
+ ld a,h
+ ld ($C00F),a
+ ld a,d
+ and $3F
+ add a,a
+ add a,a
+ ld ($C002),a
+ ld e,a
+ ld a,($C740)
+ cpl
+ and 1
+ add a,a
+ add a,e
+ add a,l
+ ld l,a
+ ld a,h
+ adc a,$C0
+ ld h,a
+ bit 5,h
+ jr z,co_low
+ ldh a,($BB)
+ ldh ($86),a
+ ld ($2000),a
+co_low: ld a,(hl+)
+ ld b,a
+ ld e,(hl)
+ ld hl,$C3A7
+ ld a,($C000)
+ add a,l
+ ld l,a
+ jr nc,co_put
+ inc h
+co_put: ld (hl),b
+ inc hl
+ ld (hl),e
+ ld b,0
+ ld a,($C004)
+ ld e,a
+ ld a,d
+ and $C0
+ ld d,a
+ ld a,($C005)
+ and a
+ ld a,d
+ jr nz,co_below
+ rrca
+ rrca
+ bit 0,c
+ jr nz,co_next
+ swap a
+ jr co_colour
+co_below: bit 0,c
+ jr nz,co_next
+ swap a
+ jr co_colour
+co_next: ld hl,$C004
+ inc (hl)
+co_colour: ld ($C003),a
+ ld d,a
+ ld a,e
+ add a,$71
+ ld l,a
+ ld a,$C4
+ adc a,b
+ ld h,a
+ ld a,(hl)
+ or d
+ ld (hl),a
+ ld hl,$C000
+ inc (hl)
+ inc (hl)
+ inc c
+ ld a,c
+ cp 13
+ jp c,co_one
+ pop af
+ ldh ($86),a
+ ld ($2000),a
+ ld d,b
+ jp swapzero
 rdinya: cp 8
  jr nc,rda_far
  or $C0
@@ -794,6 +918,10 @@ w2007_to: ldh a,($94)
  pop af
  push af
  ld (hl),a
+ ldh a,($A1)
+ and a
+ jr nz,w2007_done
+ ld a,(hl)
  push bc
  ld c,a
  ldh a,($A2)
@@ -1427,6 +1555,33 @@ vb_again: ld a,($CAF8)
  call show
  call lift
  di
+ ldh a,($A1)
+ and a
+ jr z,vb_paced
+ ldh a,($8C)
+ bit 7,a
+ jr z,vb_paced
+ ld a,($C736)
+ and $FD
+ cp 4
+ jr z,vb_paced
+ ld a,($C736)
+ cp 8
+ jr z,vb_paced
+ cp $14
+ jr z,vb_paced
+ ldh a,($A8)
+ and a
+ ld a,1
+ jr z,vb_quiet
+ ldh a,($A8)
+ dec a
+ ldh ($A8),a
+ xor a
+vb_quiet: ldh ($C2),a
+ jr vb_again
+vb_paced: xor a
+ ldh ($C2),a
  ldh a,($A8)
  and a
  jr z,vb_done
@@ -1732,12 +1887,20 @@ lift: ldh a,($A1)
 finish: ldh a,($B1)
  and a
  jr nz,to_all
- ldh a,($98)
- and a
- ret z
  ldh a,($FF)
  push af
- ld a,6
+ ldh a,($98)
+ and a
+ jr nz,fi_bar
+ ldh a,($A2)
+ cp 3
+ jr nz,fi_field
+ call rows
+fi_field: call to_field
+ pop af
+ ldh ($FF),a
+ ret
+fi_bar: ld a,6
  ldh ($FF),a
  ldh a,($4F)
  push af
@@ -1755,9 +1918,7 @@ lift1: push bc
  jr nz,lift1
  pop af
  ldh ($4F),a
- pop af
- ldh ($FF),a
- ret
+ jr fi_field
 to_all: call farcall
  db COLDBANK
  dw cold_all
@@ -1768,7 +1929,9 @@ to_options: di
 to_sound: call farcall
  db COLDBANK
  dw cold_sound
-frame_end: call to_sound
+frame_end: ldh a,($C2)
+ and a
+ call z,to_sound
  call blanking
  ld a,($C736)
  cp $0B
@@ -1863,8 +2026,17 @@ fe_no_menu:
  cp 6
  jr z,fe_over
  cp 4
+ jr z,fe_over
+ ld a,($C76C)
+ cp 2
  ld a,4
- jr nz,fe_menu
+ jr c,fe_menu
+ ld a,($C736)
+ cp 3
+ ld a,4
+ jr nc,fe_menu
+ ld a,6
+ jr fe_menu
 fe_over:
  ld a,($CA00)
  cp $0F
@@ -1961,6 +2133,9 @@ tr_row: ld c,a
  ld l,a
  ld h,$9C
  jp copyrow_at
+to_field: call farcall
+ db COLDBANK
+ dw cold_field
 to_low: call farcall
  db COLDBANK
  dw cold_low
@@ -2022,13 +2197,20 @@ fe1: and 1
  sub c
  and 63
  jr z,fe_sprites
+ ld c,a
+ ldh a,($A1)
+ and a
+ jr nz,fe_jump
+ ld a,c
  cp 5
  jr c,fe_right
  cp 60
  jr nc,fe_left
- ld a,b
+fe_jump: ld a,b
  ldh ($9D),a
- call refresh
+ ldh a,($A1)
+ and a
+ call z,refresh
  jr fe_sprites
 rows: ldh a,($B3)
  and a
@@ -2065,6 +2247,9 @@ ro3: ld a,b
  jr nc,ro4
  add a,60
 ro4: ld d,a
+ ldh a,($A1)
+ and a
+ jr nz,ro_black
  ldh a,($AF)
  and a
  jr nz,ro_all
@@ -2102,6 +2287,13 @@ ro6: push bc
 ro7: dec e
  jr nz,ro6
  jr ro_done
+ro_black: xor a
+ ldh ($AD),a
+ dec a
+ ldh ($AE),a
+ ld a,d
+ ldh ($AC),a
+ jr ro13
 ro_down: ld e,a
 ro8: ldh a,($AC)
  inc a
@@ -2175,7 +2367,7 @@ ro14: ld e,a
 fe_right: ldh a,($A3)
  inc a
  jr nz,fe_sprites
- ld a,c
+ ldh a,($9D)
  inc a
  and 63
  ldh ($9D),a
@@ -2186,12 +2378,18 @@ fe_right: ldh a,($A3)
 fe_left: ldh a,($A3)
  inc a
  jr nz,fe_sprites
- ld a,c
+ ldh a,($9D)
  dec a
  and 63
  ldh ($9D),a
  ldh ($A3),a
-fe_sprites: ld hl,$C200
+fe_sprites: ldh a,($A1)
+ and a
+ jr z,fe_draw
+ ldh a,($C0)
+ cp 2
+ ret nc
+fe_draw: ld hl,$C200
  ldh a,($D8)
  ld d,a
  ld e,0

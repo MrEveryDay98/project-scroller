@@ -2,8 +2,8 @@
 
 A Python program that converts the user's own NES ROM of a side-scrolling adventure, with a fan patch
 applied, into a Game Boy Color ROM. Early work: menus, sound, the first area, the
-overworld, fights, levelling up, dying and saving run. Fights run at full speed, but new areas load
-more slowly than on the NES. Towns, houses, conversations, caves and palace rooms match the NES in the stretches tested, the first
+overworld, fights, levelling up, dying and saving run. Fights run at full speed, and new areas load
+about as fast as on the NES. Towns, houses, conversations, caves and palace rooms match the NES in the stretches tested, the first
 palace's boss from start to finish. Every palace room loads and runs for a while. The last two bosses, a whole game and a
 real Game Boy are not tested yet.
 

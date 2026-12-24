@@ -51,8 +51,12 @@ cold_choose: ld b,0
  ld a,($C736)
  cp 3
  jr nc,ch1
- inc a
- ld b,a
+ ld c,a
+ ld a,($C76C)
+ cp 2
+ jr nc,ch_known
+ ld b,c
+ inc b
  jr ch_known
 ch1: cp $0A
  jr nz,ch_not_saving
@@ -170,6 +174,234 @@ ch_wait: ldh a,($44)
  ldh ($4F),a
  ld a,7
  ldh ($FF),a
+ ret
+cold_field: ldh a,($FF)
+ push af
+ ld a,6
+ ldh ($FF),a
+ ldh a,($4F)
+ push af
+ call pal_bit
+ ld ($CAC9),a
+ ld b,0
+ ldh a,($98)
+ and a
+ jr nz,cf_side
+ ldh a,($A2)
+ cp 3
+ jr nz,cf_side
+ xor a
+ ld ($CAC7),a
+ jr cf_row
+cf_side: ldh a,($9D)
+ and 31
+ ld ($CAC7),a
+cf_row: ld a,b
+ ld c,a
+ ldh a,($98)
+ and a
+ jr nz,cf_scene
+ ldh a,($A2)
+ cp 3
+ jr nz,cf_scene
+ ldh a,($AC)
+ add a,b
+ cp 60
+ jr c,cf_in
+ sub 60
+cf_in: ld c,a
+ ld d,0
+ sub 30
+ jr c,cf_at
+ ld c,a
+ ld d,4
+ jr cf_at
+cf_scene: ldh a,($9D)
+ and 32
+ rrca
+ rrca
+ rrca
+ ld d,a
+cf_at: ld a,c
+ rrca
+ rrca
+ rrca
+ ld l,a
+ and 3
+ or d
+ or $D0
+ ld h,a
+ ld a,l
+ and $E0
+ ld l,a
+ push hl
+ push bc
+ ld de,$C8A0
+ ld b,32
+ call cf_copy
+ pop bc
+ pop hl
+ ld a,($CAC7)
+ and a
+ jr z,cf_tiles
+ push hl
+ push bc
+ ld b,a
+ ld a,h
+ xor 4
+ ld h,a
+ ld de,$C8A0
+ call cf_copy
+ pop bc
+ pop hl
+cf_tiles: ld a,b
+ and a
+ jr z,cf_colours
+ bit 0,c
+ jr nz,cf_keep
+cf_colours: ld de,$C8C0
+ call cf_attrs
+ ld a,($CAC7)
+ and a
+ jr z,cf_keep
+ ld a,h
+ xor 4
+ ld h,a
+ ld de,$C8E0
+ call cf_attrs
+ push bc
+ ld a,($CAC7)
+ ld b,a
+ ld hl,$C8E0
+ ld de,$C8C0
+ call cf_copy
+ pop bc
+cf_keep: ld a,3
+ ldh ($70),a
+ ld a,b
+ rrca
+ rrca
+ rrca
+ ld e,a
+ and 3
+ or $D0
+ ld d,a
+ ld a,e
+ and $E0
+ ld e,a
+ push bc
+ push de
+ ld hl,$C8A0
+ ld b,32
+ call cf_copy
+ pop de
+ set 2,d
+ ld b,32
+ call cf_copy
+ pop bc
+ ld a,2
+ ldh ($70),a
+ inc b
+ ldh a,($98)
+ and a
+ ld a,b
+ jr nz,cf_thirty
+ ldh a,($A2)
+ cp 3
+ ld a,b
+ jr nz,cf_thirty
+ cp 32
+ jp nz,cf_row
+ jr cf_send
+cf_thirty: cp 30
+ jp nz,cf_row
+cf_send: ld a,3
+ ldh ($70),a
+ xor a
+ ldh ($4F),a
+ ld a,$D0
+ call cf_dma
+ ld a,1
+ ldh ($4F),a
+ ld a,$D4
+ call cf_dma
+ ld a,2
+ ldh ($70),a
+ pop af
+ ldh ($4F),a
+ pop af
+ ldh ($FF),a
+ ret
+cf_dma: ldh ($51),a
+ xor a
+ ldh ($52),a
+ ldh ($54),a
+ ld a,$18
+ ldh ($53),a
+ ld a,b
+ add a,a
+ dec a
+ or $80
+ ldh ($55),a
+cf_wait: ldh a,($55)
+ inc a
+ jr nz,cf_wait
+ ret
+cf_copy: ld a,(hl+)
+ ld (de),a
+ inc e
+ dec b
+ jr nz,cf_copy
+ ret
+cf_attrs: push bc
+ push hl
+ ld a,c
+ and 2
+ ldh ($A6),a
+ ld a,c
+ and $1C
+ add a,a
+ or $C0
+ ld l,a
+ ld a,h
+ or 3
+ ld h,a
+ ld a,($CAC9)
+ ld c,a
+ ld b,8
+ca_byte: ldh a,($A6)
+ and a
+ ld a,(hl+)
+ jr z,ca_upper
+ swap a
+ca_upper: push af
+ and 3
+ or c
+ ld (de),a
+ inc e
+ ld (de),a
+ inc e
+ pop af
+ rrca
+ rrca
+ and 3
+ or c
+ ld (de),a
+ inc e
+ ld (de),a
+ inc e
+ dec b
+ jr nz,ca_byte
+ pop hl
+ pop bc
+ ret
+pal_bit: ldh a,($B3)
+ and a
+ ldh a,($8F)
+ jr z,pb_now
+ ldh a,($B5)
+pb_now: and $10
+ rrca
  ret
 cold_refresh: ldh a,($B1)
  cp 6

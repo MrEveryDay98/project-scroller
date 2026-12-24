@@ -7,7 +7,7 @@ SLOW stands for the ordinary translation of the first block, for the cases left 
 NATIVE = {}
 
 
-def native(address, shape, code): NATIVE[7, address] = shape, code
+def native(address, shape, code, bank=7): NATIVE[bank, address] = shape, code
 
 
 # the square of the map at a point next to a monster or Link: x + (table), y + (table) -> $02, $03, $0E, $0F
@@ -468,6 +468,362 @@ M_seven: ld (hl),a
  jp L7_D25D
 M_slow:
 SLOW""")
+
+# a run of bytes for the screen, while the picture is black: they only go to the copy of the NES's screens (finish in
+# runtime.py draws them later). Left out: colours, data from the cartridge, runs from one screen into the next
+native(0xD330, "LDA:iny STA:abs DEX BNE:rel", """
+ ldh a,($FFA1)
+ and a
+ jp z,M_slow
+ ld a,($C001)
+ cp 7
+ jp nc,M_slow
+ ldh a,($FF93)
+ and $3F
+ sub $20
+ cp $10
+ jp nc,M_slow
+ ld a,c
+ dec a
+ cp 64
+ jp nc,M_slow
+ ld b,a
+ ldh a,($FF8F)
+ bit 2,a
+ jp z,M_flat
+ ldh a,($FF94)
+ and $E0
+ ld h,a
+ ldh a,($FF93)
+ and 3
+ or h
+ rlca
+ rlca
+ rlca
+ add a,b
+ cp 32
+ jp c,M_go
+ ld b,0
+ jp M_slow
+M_flat: ldh a,($FF94)
+ add a,b
+ jp nc,M_go
+ ldh a,($FF93)
+ and 3
+ cp 3
+ ld b,0
+ jp z,M_slow
+M_go: ld a,($C000)
+ add a,e
+ ld l,a
+ ld a,($C001)
+ adc a,$C0
+ ld h,a
+ push hl
+ call ntplace
+ ldh a,($FF94)
+ ld l,a
+ ld a,h
+ ldh ($FF88),a
+ ldh a,($FF80)
+ and a
+ jp nz,M_same
+ ld a,e
+ add a,c
+ dec a
+ ldh ($FF89),a
+ pop de
+ ldh a,($FF8F)
+ bit 2,a
+ jp z,M_across
+M_down: ld a,(de)
+ inc de
+ ld (hl),a
+ ld a,l
+ add a,32
+ ld l,a
+ jp nc,M_down2
+ inc h
+M_down2: dec c
+ jp nz,M_down
+ jp M_end
+M_across: ld a,(de)
+ inc de
+ ld (hl+),a
+ dec c
+ jp nz,M_across
+ jp M_end
+M_same: ld a,e
+ ldh ($FF89),a
+ pop de
+ ld a,(de)
+ ld b,a
+ ldh a,($FF8F)
+ bit 2,a
+ ld a,b
+ jp z,M_across2
+M_down3: ld (hl),b
+ ld a,l
+ add a,32
+ ld l,a
+ jp nc,M_down4
+ inc h
+M_down4: dec c
+ jp nz,M_down3
+ jp M_end
+M_across2: ld (hl+),a
+ dec c
+ jp nz,M_across2
+M_end: ld a,l
+ ldh ($FF94),a
+ ldh a,($FF88)
+ ld b,a
+ ld a,h
+ sub b
+ ld b,a
+ ldh a,($FF93)
+ add a,b
+ ldh ($FF93),a
+ ldh a,($FF89)
+ ld e,a
+ ld b,0
+ ld d,b
+ jp L7_D338
+M_slow:
+SLOW""")
+
+# the same for a screen filled with one tile
+native(0xD2D2, "STA:abs INY BNE:rel", """
+ ld h,a
+ ldh a,($FFA1)
+ and a
+ jp z,M_slow
+ ldh a,($FF8F)
+ bit 2,a
+ jp nz,M_slow
+ ldh a,($FF94)
+ or e
+ jp nz,M_slow
+ ldh a,($FF93)
+ and $3F
+ sub $20
+ cp $10
+ jp nc,M_slow
+ push hl
+ call ntplace
+ ld d,h
+ pop af
+ ld h,d
+ ld l,e
+ ld d,e
+M_fill: ld (hl+),a
+ ld (hl+),a
+ ld (hl+),a
+ ld (hl+),a
+ inc e
+ bit 6,e
+ jp z,M_fill
+ ld e,d
+ ld h,a
+ ldh a,($FF93)
+ inc a
+ ldh ($FF93),a
+ ld a,h
+ jp L7_D2D8
+M_slow: ld a,h
+SLOW""")
+
+# the game's sound program: it runs once for every screen shown, also when loading goes through its updates faster
+native(0xC1C1, "LDA:imm JSR:abs", """
+ ldh a,($FFC2)
+ and a
+ jp nz,swapzero
+SLOW""")
+
+# a block of bytes from the cartridge to the game's memory
+native(0xCEA0, "LDA:iny STA:iny LDA:zpg CLC ADC:imm STA:zpg LDA:zpg ADC:imm STA:zpg LDA:zpg CLC ADC:imm STA:zpg LDA:zpg ADC:imm STA:zpg LDA:zpg SEC SBC:imm STA:zpg LDA:zpg SBC:imm STA:zpg ORA:zpg BNE:rel", """
+ ld a,e
+ and a
+ jp nz,M_slow
+ ld a,($C005)
+ cp 4
+ jp nc,M_slow
+ ld b,a
+ ld a,($C003)
+ sub $60
+ cp $1C
+ ld a,b
+ ld b,0
+ jp nc,M_slow
+ ld h,a
+ ld a,($C001)
+ cp $80
+ jp c,M_slow
+ cp $C0
+ jp nc,M_slow
+ and $1F
+ add a,h
+ cp $1F
+ jp nc,M_slow
+ push bc
+ ld a,($C004)
+ ld c,a
+ ld b,h
+ ld hl,$C000
+ ld a,(hl)
+ ld e,a
+ add a,c
+ ld (hl+),a
+ ld a,(hl)
+ ld d,a
+ adc a,b
+ ld (hl+),a
+ push de
+ ld a,(hl)
+ ld e,a
+ add a,c
+ ld (hl+),a
+ ld a,(hl)
+ push af
+ adc a,b
+ ld (hl+),a
+ xor a
+ ld (hl+),a
+ ld (hl),a
+ pop af
+ add a,$40
+ ld d,a
+ pop hl
+ ld a,h
+ sub $40
+ ld h,a
+ call rawcopy
+ pop bc
+ ld de,0
+ jp L7_CECF
+M_slow:
+SLOW""")
+
+# one shape of the scene's list drawn into the map, four squares down
+native(0xC84C, "STY:zpg LDX:abs LDA:aby AND:abs CPX:imm BEQ:rel", """
+ ld a,($C00F)
+ sub $60
+ cp $1F
+ jp nc,M_slow
+ ld a,e
+ ld ($C008),a
+M_loop: ld a,($C10F)
+ cp 8
+ jp nc,M_slow
+ ld c,a
+ ld hl,T7_C735
+ add hl,de
+ ld a,($C10E)
+ and (hl)
+ inc c
+ jp M_shift2
+M_shift: srl a
+M_shift2: dec c
+ jp nz,M_shift
+ ld e,a
+ ld a,($C00C)
+ ld l,a
+ ld a,($C00D)
+ call rdinya
+ ld ($C00B),a
+ ld b,a
+ ld a,($C00A)
+ ld e,a
+ ld a,($C00E)
+ add a,e
+ ld l,a
+ ld a,($C00F)
+ adc a,$40
+ ld h,a
+ ld a,b
+ cp $40
+ jp z,M_skip
+ cp $42
+ jp nz,M_store
+ ld a,(hl)
+ cp $40
+ jp nz,M_skip
+M_store: ld (hl),b
+M_skip: ld a,e
+ add a,16
+ ld ($C00A),a
+ ld b,0
+ ld a,($C008)
+ ld e,a
+ ld hl,$C10E
+ srl (hl)
+ inc l
+ dec (hl)
+ bit 7,(hl)
+ jp z,M_loop
+ jp L7_C888
+M_slow:
+SLOW""")
+
+# a column of the scene, thirteen squares, turned into tiles and colours (column in runtime.py)
+native(0xFED3, "STX:zpg LDA:abx AND:imm STA:zpg ASL ROL ROL ASL TAY LDA:aby STA:zpg LDA:aby STA:zpg LDA:abx AND:imm ASL ASL STA:zpg LDA:abs AND:imm EOR:imm ASL ADC:zpg TAY LDX:zpg LDA:iny STA:abx INY LDA:iny STA:abx LDY:zpg LDA:zpg BNE:rel", """
+ jp column
+""")
+
+# the map of the world is packed: so many squares of one kind
+native(0x8C39, "STA:abx INX CPX:zpg BNE:rel", """
+ push de
+ ld b,a
+ ld a,($C003)
+ ld d,a
+ ld a,c
+ add a,$80
+ ld l,a
+ ld a,$C4
+ adc a,0
+ ld h,a
+M_loop: ld (hl),b
+ inc hl
+ inc c
+ ld a,c
+ cp d
+ jp nz,M_loop
+ ld a,b
+ pop de
+ ld b,0
+ jp L0_8C41
+""", 0)
+native(0x8C02, "STA:abx DEX BPL:rel", """
+ ld hl,$C48B
+ add hl,bc
+M_loop: ld (hl-),a
+ dec c
+ bit 7,c
+ jp z,M_loop
+ jp L0_8C08
+""", 0)
+native(0x8A4D, "LDA:aby STA:aby DEY BPL:rel", """
+ push bc
+ ld a,e
+ ld b,a
+ add a,$10
+ ld e,a
+ ld d,$C4
+ ld a,b
+ add a,$70
+ ld l,a
+ ld h,$C4
+M_loop: ld a,(hl-)
+ ld (de),a
+ dec e
+ dec b
+ bit 7,b
+ jp z,M_loop
+ ld e,b
+ ld d,0
+ pop bc
+ jp L0_8A56
+""", 0)
 
 # timers count down to 0
 native(0xC177, "LDA:abx BEQ:rel", """
