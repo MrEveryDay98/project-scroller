@@ -1,4 +1,4 @@
-"""The screen with the game's options, opened with SELECT on the title, and the choice of banks that follows from them.
+"""The screen with the game's options, opened from the screen that chooses a game (pause.py), and the choice of banks that follows from them.
 
 It has a bank of its own: opt_start at $4000 reads the settings when the game starts, opt_menu at $4003 is the screen.
 Settings live in the battery memory at $B680 (the NES's $7680, which the game never uses): two signs, a byte for each
@@ -122,45 +122,27 @@ os_done: ld a,(RAWSEL+14)
  ret
 
 opt_menu: di
- ld sp,$FFFE
- xor a
- ldh ($FF),a
- ldh ($26),a
-om_ly: ldh a,($44)
- cp 145
- jr nz,om_ly
- xor a
- ldh ($40),a
- ldh ($42),a
- ldh ($43),a
  ld a,1
  ldh ($4F),a
- ld hl,$9800
- ld bc,$0400
+ ld e,4
  call om_fill
  xor a
  ldh ($4F),a
- ld hl,$9800
- ld bc,$0400
+ ld e,a
  call om_fill
  ld hl,letters
- ld de,$8000
+ ld de,$9000
  ld bc,$0400
-om_font: ld a,(hl+)
+om_font: ldh a,($41)
+ and 2
+ jr nz,om_font
+ ld a,(hl+)
  ld (de),a
  inc de
  dec bc
  ld a,b
  or c
  jr nz,om_font
- ld a,$80
- ldh ($68),a
- ld hl,shades
- ld b,24
-om_shade: ld a,(hl+)
- ldh ($69),a
- dec b
- jr nz,om_shade
  xor a
  ld ($CBE1),a
  ld ($CBE2),a
@@ -170,8 +152,16 @@ om_shade: ld a,(hl+)
  ld de,$9800
  call om_line
  call om_draw
- ld a,$91
+om_ly: ldh a,($44)
+ cp 145
+ jr nz,om_ly
+ ld a,$81
  ldh ($40),a
+ xor a
+ ldh ($42),a
+ ldh ($43),a
+ ld hl,shades
+ call om_shades
 om_frame: ldh a,($44)
  cp 144
  jr z,om_frame
@@ -258,7 +248,33 @@ om_save: ld a,(de)
 om_held: call om_pad
  and a
  jr nz,om_held
- jp start
+ ld hl,shades+32
+ call om_shades
+ call os_banks
+ ldh a,($85)
+ call swapbank
+ xor a
+ ld ($CBEC),a
+ ldh a,($A0)
+ add a,a
+ ld b,a
+ ld a,$FF
+ ldh ($A0),a
+ ld a,b
+ call swapchr
+ ei
+ ret
+om_shades: ld a,$A0
+ ldh ($68),a
+ ld b,16
+om_shade: ldh a,($41)
+ and 2
+ jr nz,om_shade
+ ld a,(hl+)
+ ldh ($69),a
+ dec b
+ jr nz,om_shade
+ ret
 
 om_keys: call om_pad
  ld b,a
@@ -313,12 +329,17 @@ om_pad: ld a,$20
  set 5,a
  ret
 
-om_fill: xor a
+om_fill: ld hl,$9800
+ ld bc,$0400
+om_fill1: ldh a,($41)
+ and 2
+ jr nz,om_fill1
+ ld a,e
  ld (hl+),a
  dec bc
  ld a,b
  or c
- jr nz,om_fill
+ jr nz,om_fill1
  ret
 om_line: ld b,20
 om_char: ldh a,($40)
@@ -388,7 +409,8 @@ om_value: ld a,(hl+)
  ld a,30
  ld ($CB00),a
  ld a,1
-om_plain: pop bc
+om_plain: add a,4
+ pop bc
  push bc
  push af
  ld a,c
@@ -450,7 +472,8 @@ om_place: ld l,a
  ld d,h
  ld e,l
  ret
-shades: dw 0,$7FFF,$4631,$7FFF,0,$03FF,$01AD,$03FF,0,$7FFF,$4631,$7FFF
+shades: dw 0,$7FFF,$4631,$7FFF,0,$03FF,$01AD,$03FF,0,0,0,0,0,0,0,0
+ dw 0,0,0,0,0,0,0,0
 """
 
 

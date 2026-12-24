@@ -12,6 +12,7 @@ import layouts
 import sound
 import narrow
 import menu
+import pause
 import samples
 from options import Options
 from translate import HELPERS
@@ -144,7 +145,7 @@ def build(nes, folder=None):
                 if x not in halves[half]: halves[half].append(x)
                 row.append(raw + halves[half].index(x))
             records.append((gs, row))
-    vec = raw + max(map(len, halves)); cold = vec + 8; patch, opt, smp, gfx = cold + 1, cold + 2, cold + 3, cold + 4
+    vec = raw + max(map(len, halves)); cold = vec + 8; patch, opt, smp, pau, gfx = cold + 1, cold + 2, cold + 3, cold + 4, cold + 5
     gs, number, sets = options.graphics(); pages = []
     for x in sets:
         for n in range(16):
@@ -152,7 +153,7 @@ def build(nes, folder=None):
     for n in range(16): records.append((gs, [pages.index(sets[s][n * 8192:(n + 1) * 8192]) for s in number.values()]))
     records.append((gs, [0x28 + s for s in number.values()]))
     entry = {"ENTRY_NMI": (7, prg[0x1FFFA] | prg[0x1FFFB] << 8), "ENTRY_RESET": (7, prg[0x1FFFC] | prg[0x1FFFD] << 8)}
-    names = {"CHRBANK": gfx, "VECBANK": vec, "PATCHBANK": patch, "COLDBANK": cold, "OPTBANK": opt, "SAMPLEBANK": smp, "LAYOUT_HI": 0x60, "FONT_HI": 0x70, "FARRET_LO": 0, "FARRET_HI": 0}
+    names = {"CHRBANK": gfx, "VECBANK": vec, "PATCHBANK": patch, "COLDBANK": cold, "OPTBANK": opt, "SAMPLEBANK": smp, "PAUSEBANK": pau, "LAYOUT_HI": 0x60, "FONT_HI": 0x70, "FARRET_LO": 0, "FARRET_HI": 0}
 
     def compose(bank):
         t, wanted, disp = text(bank.blocks); has = set(bank.blocks); by = {label(k): k for k in B}
@@ -245,9 +246,12 @@ def build(nes, folder=None):
         for n, x in enumerate(halves[half]): put(raw + n, half * 0x2000, x)
     tiles = [bytes(x[i + y // 2 + (y & 1) * 8] for i in range(0, 8192, 16) for y in range(16)) for x in pages]
     for n, x in enumerate(tiles): put(gfx + n // 2, n % 2 * 0x2000, x)
-    t = menu.source(options, records, chr_); frozen, _ = assemble(t, 0x4000, {"start": names["start"]})
+    t = menu.source(options, records, chr_); frozen, _ = assemble(t, 0x4000, {n: names[n] for n in ("swapbank", "swapchr")})
     if len(frozen) > 0x4000: raise ValueError("the bank of the options is too full")
     put(opt, 0, frozen); put(smp, 0, recorded)
+    t, tiles_ = pause.source(chr_, pause.costs(code.prg)); frozen, _ = assemble(t, 0x4000, {n: names[n] for n in ("blackout", "convert", "to_options", "rdraw", "bar_again")})
+    if len(frozen) > 0x2000: raise ValueError("the bank of the pause menu is too full")
+    put(pau, 0, frozen); put(pau, 0x2000, tiles_)
     # one bank for each NES bank: at the place of a jump target, the bank and address of its translation
     # targets less than three bytes apart: the first is marked $FE and found in a list at the start of the bank
     targets = sorted(k for k in code.vectors if k in B); close = defaultdict(bytearray)

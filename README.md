@@ -7,7 +7,7 @@ about as fast as on the NES. Towns, houses, conversations, caves and palace room
 palace's boss from start to finish. Every palace room loads and runs for a while. The last two bosses, a whole game and a
 real Game Boy are not tested yet.
 
-The patch's own optional patches become options in the game: SELECT on the title opens them, and they are kept in the
+The patch's own optional patches become options in the game: OPTIONS on the screen that chooses a game opens them, and they are kept in the
 battery memory. Two of them are repaired while building, as they overwrite code that the patch uses today.
 
 This repository holds code only: no ROMs, no game art, text or music, and no patch files.

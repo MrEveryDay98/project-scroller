@@ -716,6 +716,8 @@ r4016: push af
  ret
 readpads: ld a,1
  call w4016
+ call to_keys
+ ld d,b
  ldh a,($9E)
  ld ($C0F5),a
  xor a
@@ -1408,8 +1410,11 @@ vblank: push af
  ldh a,($D3)
  and a
  jr z,vb_usual
+ cp 7
  ld a,$9F
- ldh ($40),a
+ jr nz,vb_layout
+ ld a,$8D
+vb_layout: ldh ($40),a
  xor a
  ldh ($43),a
  ldh ($42),a
@@ -1725,6 +1730,14 @@ conv2: push hl
  ld a,l
  cp 32
  jr nz,conv1
+ ld a,($CBF2)
+ and a
+ ret z
+ ldh a,($87)
+ push af
+ call to_dim
+ pop af
+ ldh ($87),a
  ret
 
 hud_cells: ldh a,($98)
@@ -1859,6 +1872,8 @@ show: di
  ldh ($D5),a
  ldh a,($9B)
  ldh ($D6),a
+ call still
+ jr nz,sh_same
  ldh a,($D8)
  ldh ($D7),a
  xor 1
@@ -1869,7 +1884,13 @@ show: di
  ldh ($A7),a
  ld a,b
  ldh ($C3),a
- ei
+sh_same: ei
+ ret
+still: ld a,($CBF0)
+ and a
+ ret z
+ ld a,($C524)
+ and a
  ret
 lift: ldh a,($A1)
  and a
@@ -1903,7 +1924,18 @@ fi_field: call to_field
  pop af
  ldh ($FF),a
  ret
-fi_bar: ld a,6
+fi_bar: call bar_draw
+ jr fi_field
+bar_again: ldh a,($98)
+ and a
+ ret z
+ ldh a,($FF)
+ push af
+ call bar_draw
+ pop af
+ ldh ($FF),a
+ ret
+bar_draw: ld a,6
  ldh ($FF),a
  ldh a,($4F)
  push af
@@ -1921,14 +1953,13 @@ lift1: push bc
  jr nz,lift1
  pop af
  ldh ($4F),a
- jr fi_field
+ ret
 to_all: call farcall
  db COLDBANK
  dw cold_all
-to_options: di
- ld a,OPTBANK
- ld ($2000),a
- jp $4003
+to_options: call farcall
+ db OPTBANK
+ dw $4003
 to_sound: call farcall
  db COLDBANK
  dw cold_sound
@@ -1936,6 +1967,37 @@ frame_end: ldh a,($C2)
  and a
  call z,to_sound
  call blanking
+ ld a,($CBF0)
+ and a
+ jr nz,fe_pause
+ ld a,($CBFA)
+ and a
+ jr nz,fe_options
+ ldh a,($A1)
+ ld b,a
+ ld a,($C74C)
+ or b
+ jr nz,fe_game
+ ld a,($C524)
+ and a
+ jr z,fe_game
+ ld a,($C736)
+ cp 5
+ jr z,fe_paused
+ cp $0B
+ jr nz,fe_game
+fe_paused: xor a
+ ld ($CBF1),a
+ inc a
+ ld ($CBF0),a
+fe_pause: call to_tick
+ ld a,($CBF0)
+ sub 2
+ cp 4
+ ret c
+ jr fe_game
+fe_options: call to_file
+fe_game:
  ld a,($C736)
  cp $0B
  ld a,0
@@ -1973,9 +2035,6 @@ fe_title: ld a,($C736)
  sub 3
  cp 2
  jr nc,fe_title2
- ld a,($C0F5)
- bit 5,a
- jr nz,to_options
 fe_title2: ld a,b
  and a
  jr z,fe_untitled
@@ -2139,6 +2198,21 @@ tr_row: ld c,a
 to_field: call farcall
  db COLDBANK
  dw cold_field
+to_keys: call farcall
+ db PAUSEBANK
+ dw $4003
+to_dim: call farcall
+ db PAUSEBANK
+ dw $400C
+to_tick: call farcall
+ db PAUSEBANK
+ dw $4000
+to_file: call farcall
+ db PAUSEBANK
+ dw $4009
+to_row: call farcall
+ db PAUSEBANK
+ dw $4006
 to_low: call farcall
  db COLDBANK
  dw cold_low
@@ -2387,7 +2461,9 @@ fe_left: ldh a,($A3)
  and 63
  ldh ($9D),a
  ldh ($A3),a
-fe_sprites: ldh a,($A1)
+fe_sprites: call still
+ ret nz
+ ldh a,($A1)
  and a
  jr z,fe_draw
  ldh a,($C0)

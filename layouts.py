@@ -19,13 +19,12 @@ BOX = none + [6] + run(8, 24) + [26]
 PANE = none * 3 + run(14, 27) + none * 3
 FULL = run(0, 19)
 
-SELECT = [(3, MIDDLE), (4, FRAME), (6, HEAD), (7, FRAME)] + [(r, DATA) for r in run(8, 15)] + [(17, FRAME), (18, FRAME), (19, FRAME), (21, FRAME), (22, FRAME), (23, FRAME)]
+SELECT = [(3, MIDDLE), (4, FRAME), (6, HEAD), (7, FRAME)] + [(r, DATA) for r in run(8, 15)] + [(18, FRAME), (19, FRAME), (21, FRAME), (22, FRAME), (25, FRAME), (23, FRAME)]      # 25: OPTIONS, from pause.py
 REGISTER = [(2, run(5, 24)), (3, MIDDLE), (5, HEAD)] + [(r, DATA) for r in (6, 7, 8, 9, 10, 11, 13, 14)] + [(15, MIDDLE), (16, KEYFRAME)] + [(r, KEYS) for r in (18, 20, 22, 24)] + [(26, KEYFRAME)]
 COPY = [(2, MIDDLE), (3, MIDDLE), (5, HEAD)] + [(r, DATA) for r in run(6, 14)] + [(16, FRAME)] + [(r, BOX) for r in (19, 21, 23, 25, 27)]
 GO_ON = [(None, FULL)] * 7 + [(6, MIDDLE), (None, FULL), (8, MIDDLE)] + [(None, FULL)] * 8
 LEVEL = [(BAR, FULL), (BAR + 1, FULL), (None, FULL)] + [(r, PANE) for r in (6, 8, 10, 11, 12, 14, 15, 16, 17, 19, 20, 21, 22, 24, 25)]
-PAUSE = [(BAR, FULL), (BAR + 1, FULL), (None, FULL)] + [(r, PANE) for r in (6, 7, 9, 11, 13, 15, 17, 19, 21, 22, 23, 24, 25)] + [(None, FULL)] * 2
-ALL = [SELECT, REGISTER, COPY, GO_ON, LEVEL, PAUSE]
+ALL = [SELECT, REGISTER, COPY, GO_ON, LEVEL]
 
 
 def tables():
@@ -38,6 +37,8 @@ def tables():
             if cols not in lists: lists.append(cols)
             out[n * 256 + y] = 0xFF if row is None else row; out[n * 256 + 32 + y] = lists.index(cols)
             if row is not None and row < 32: out[n * 256 + 64 + row] = y      # where a NES row went
+        for row in range(31):                                  # a cursor begins half a square above its line
+            if out[n * 256 + 64 + row] == 0xFF and 0 < out[n * 256 + 65 + row] < 18: out[n * 256 + 64 + row] = out[n * 256 + 65 + row] - 1
     if len(lists) > 32: raise ValueError("too many lists of columns")
     for n, cols in enumerate(lists):
         for x, c in enumerate(cols):
@@ -93,10 +94,9 @@ ch_early: ld (hl),0
  ret
 ch_open: ld (hl),0
  ld a,($C74C)
- ld b,6
  and a
- jr z,ch3
- dec b
+ ret z
+ ld b,5
 ch3: ldh a,($90)
  add a,8
  ld c,a
@@ -151,7 +151,10 @@ ch_drawn:
  ld a,8
  ldh ($B0),a
  ret
-cold_all: ldh a,($4F)
+cold_all: ld a,($CADB)
+ dec a
+ call z,to_row
+ ldh a,($4F)
  push af
  xor a
 ch_rows: push af
@@ -404,6 +407,8 @@ pb_now: and $10
  rrca
  ret
 cold_refresh: ldh a,($B1)
+ cp 7
+ ret z
  cp 6
  ld b,8
  jr nz,rf_open
@@ -637,6 +642,11 @@ cell_black: ld d,$F4
  ld e,a
  ret
 cold_sprites: ld hl,$C200
+ ld a,($CBF6)
+ and a
+ jr z,ls_begin
+ ld (hl),196
+ls_begin:
  ldh a,($D8)
  ld d,a
  ld e,0
