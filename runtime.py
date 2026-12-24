@@ -15,7 +15,9 @@ the scroll was set, $B6/$B8 the address of that half, $B7 its
 first row of 60, $B9 its second byte follows. $BA someone is talking. $BC/$BB banks that hold the data of the NES bank's first and
 second half, $BD/$BE those of bank 7. $BF a window is open, being
 opened or closed: the scene behind it stays as it is. $C0 updates until a new picture is shown, $C1 the
-game's mode before. Work memory: $C800 sprites, $CA00 NES palette, $CA20 its colours, bank 2 at $D000
+game's mode before. $C3 end of the
+other sprite list. $D0-$D7 what is on the screen, taken over at once when an update has ended (show): split, scroll,
+menu, title, talking, camera, page of the sprites; $D8 page for the next. Work memory: $C800 and $C900 sprites, $CA00 NES palette, $CA20 its colours, bank 2 at $D000
 the two NES screens."""
 
 SOURCE = """
@@ -1243,9 +1245,9 @@ vblank: push af
  push bc
  push de
  push hl
- ld a,$C8
+ ldh a,($D7)
  call $FFE0
- ldh a,($B1)
+ ldh a,($D3)
  and a
  jr z,vb_usual
  ld a,$9F
@@ -1256,7 +1258,7 @@ vblank: push af
  dec a
  ldh ($45),a
  jr vb_scrolled
-vb_usual: ldh a,($98)
+vb_usual: ldh a,($D0)
  and a
  jr z,vb_plain
  ld a,$9F
@@ -1267,23 +1269,23 @@ vb_usual: ldh a,($98)
  ld a,15
  ldh ($45),a
  jr vb_scrolled
-vb_plain: ldh a,($B3)
+vb_plain: ldh a,($D4)
  and a
  jr z,vb_whole
  ld a,$87
  ldh ($40),a
- ldh a,($99)
+ ldh a,($D1)
  ldh ($43),a
- ldh a,($9A)
+ ldh a,($D2)
  ldh ($42),a
  ld a,99
  ldh ($45),a
  jr vb_scrolled
 vb_whole: ld a,$97
  ldh ($40),a
- ldh a,($99)
+ ldh a,($D1)
  ldh ($43),a
- ldh a,($9A)
+ ldh a,($D2)
  ldh ($42),a
  ld b,a
  ldh a,($A2)
@@ -1392,6 +1394,7 @@ vb_again: ld a,($CAF8)
  ei
  call ENTRY_NMI
  call frame_end
+ call show
  call lift
  di
  ldh a,($A8)
@@ -1452,7 +1455,7 @@ stat: push af
 st1: ldh a,($41)
  and 3
  jr nz,st1
- ldh a,($B3)
+ ldh a,($D4)
  and a
  jr z,st_untitled
  ld a,$9F
@@ -1462,15 +1465,15 @@ st1: ldh a,($41)
  pop af
  reti
 st_untitled:
- ldh a,($98)
+ ldh a,($D0)
  and a
  jr nz,st_bar
- ldh a,($9A)
+ ldh a,($D2)
  add a,16
  ldh ($42),a
  pop af
  reti
-st_bar: ldh a,($BA)
+st_bar: ldh a,($D5)
  and a
  jr z,st_field
  ldh a,($45)
@@ -1479,9 +1482,9 @@ st_bar: ldh a,($BA)
  ld a,$97
  ldh ($40),a
  push bc
- ldh a,($9B)
+ ldh a,($D6)
  ld b,a
- ldh a,($99)
+ ldh a,($D1)
  sub b
  add a,76
  ldh ($43),a
@@ -1495,9 +1498,9 @@ st_bar: ldh a,($BA)
 st_field:
  ld a,$97
  ldh ($40),a
- ldh a,($99)
+ ldh a,($D1)
  ldh ($43),a
- ldh a,($9A)
+ ldh a,($D2)
  ldh ($42),a
  pop af
  reti
@@ -1652,6 +1655,33 @@ bo3: ldh a,($41)
  ldh (c),a
  dec b
  jr nz,bo3
+ ret
+show: di
+ ldh a,($98)
+ ldh ($D0),a
+ ldh a,($99)
+ ldh ($D1),a
+ ldh a,($9A)
+ ldh ($D2),a
+ ldh a,($B1)
+ ldh ($D3),a
+ ldh a,($B3)
+ ldh ($D4),a
+ ldh a,($BA)
+ ldh ($D5),a
+ ldh a,($9B)
+ ldh ($D6),a
+ ldh a,($D8)
+ ldh ($D7),a
+ xor 1
+ ldh ($D8),a
+ ldh a,($A7)
+ ld b,a
+ ldh a,($C3)
+ ldh ($A7),a
+ ld a,b
+ ldh ($C3),a
+ ei
  ret
 lift: ldh a,($A1)
  and a
@@ -2132,7 +2162,9 @@ fe_left: ldh a,($A3)
  ldh ($9D),a
  ldh ($A3),a
 fe_sprites: ld hl,$C200
- ld de,$C800
+ ldh a,($D8)
+ ld d,a
+ ld e,0
  ldh a,($8E)
  and $10
  jr z,sp_rest
@@ -2410,6 +2442,10 @@ dma_copy: ld a,(hl+)
  ldh ($96),a
  ld a,7
  ldh ($85),a
+ ld a,$C8
+ ldh ($D7),a
+ inc a
+ ldh ($D8),a
  ld a,48
  ldh ($9B),a
  ld a,56

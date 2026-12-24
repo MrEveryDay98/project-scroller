@@ -83,23 +83,26 @@ ch_open: ld (hl),0
  and a
  jr z,ch3
  dec b
-ch3: ldh a,($8F)
- rrca
- ldh a,($90)
+ch3: ldh a,($90)
+ add a,8
  ld c,a
- rra
- srl a
- srl a
- ld l,a
+ ldh a,($8F)
+ jr nc,ch4
+ inc a
+ch4: rrca
+ rr c
  ld a,c
- and 7
- jr z,ch4
- inc l
- sub 8
-ch4: ld ($CAD4),a
- ld a,l
- and 63
+ srl a
+ srl a
+ and 62
  ld ($CAD3),a
+ add a,a
+ add a,a
+ add a,a
+ ld c,a
+ ldh a,($90)
+ sub c
+ ld ($CAD4),a
  jr ch_set
 ch_known: xor a
  ld ($CAD3),a
@@ -354,7 +357,9 @@ cell_black: ld d,$F4
  ld e,a
  ret
 cold_sprites: ld hl,$C200
- ld de,$C800
+ ldh a,($D8)
+ ld d,a
+ ld e,0
  ldh a,($8E)
  and $10
  jp z,ls_rest
