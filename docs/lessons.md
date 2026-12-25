@@ -177,7 +177,7 @@ It needs `pyboy` and a C compiler. It has finished the game on test builds 24 an
 
 ## Bugs worth remembering
 
-The user found all but the last four.
+The user found most of them.
 
 | Symptom | Cause | Lesson |
 | --- | --- | --- |
@@ -193,6 +193,8 @@ The user found all but the last four.
 | Playing the flute opened the pause menu | Both use the same state byte | List every use of a byte before hooking it |
 | Talking crashed the game | A table of routines had not been read | Check that every table is found |
 | Now and then a crash in long runs | An interrupt between the two halves of a bank change | Think through each instruction of such code |
+| Rarely, the screen stayed black while a place loaded | While the screen is black, updates run back to back. An interrupt just before the game's main program began its part of the loading made that go on for ever. An unrelated change moved code and turned it from never seen into 25 of 81 loads; after the fix, 0 of 104 | Load the same place at many different moments, in a strict emulator, after every change. Only repeat an update that has work to do |
+| Link sank into the ground when he died | The view changed to the one of the title screen while he was still in sight | Look at every frame of dying too, beside the original |
 | The Thunderbird left no key | A fault of the original | A search finds what no script would try |
 
 ## Working with the user
