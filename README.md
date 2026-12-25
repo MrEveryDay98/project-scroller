@@ -11,7 +11,7 @@ The patch's own optional patches become options in the game: OPTIONS on the scre
 battery memory. Two of them are repaired while building, as they overwrite code that the patch uses today.
 
 One trap of the original is repaired too (`repair` in `options.py`): when Thunder struck the last blow at the boss before the last one, it left
-no key and the player was shut in.
+no key and the player was shut in. And those who teach a spell no longer rise off the ground.
 
 This repository holds code only: no ROMs, no game art, text or music, and no patch files.
 This is an unofficial fan project, not connected with Nintendo.
