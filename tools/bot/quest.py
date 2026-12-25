@@ -180,18 +180,21 @@ class Quest(Bot):
         return True
     def beat(s,k):
         """a boss, in pieces: a part of its life at a time"""
-        m=s.m;kind=m[0xC0A1+k]
+        m=s.m;kind=m[0xC0A1+k];lives=m[0xC700];dry=[(0x29,'<',162)] if (m[0xC707],m[0xC561])==(4,58) else []       # lava below: a blow while falling into it is no blow
         for _ in range(40):
             s.settle();n=m[0xC0C2+k]
+            if m[0xC700]!=lives: s.say('a life lost');return False
             if m[0xC0B6+k]!=1 or m[0xC0A1+k]!=kind: return True
             if s.cast==7 and n<0xA8: s.spell(1);s.cast=1                 # Thunder only opens its guard: a last blow by Thunder leaves no key
             if n>60:
-                if not s.get(f'boss {kind:X} below {n-30}',[(0xC2+k,'<',n-30)],secs=30,boss=k,tries=4): return False
-            elif not s.get('the boss is beaten',[(0xB6+k,'!=',1)],secs=60,boss=k): return False
+                if not s.get(f'boss {kind:X} below {n-30}',[(0xC2+k,'<',n-30)]+dry,secs=30,boss=k,tries=4): return False
+            elif not s.get('the boss is beaten',[(0xB6+k,'!=',1)]+dry,secs=60,boss=k): return False
         return False
     def guard(s):
         m=s.m;s.beaten=s.beaten|{(m[0xC707],m[0xC561])}
-        if not s.do('wake the guard',goal([(0x728,'!=',0)],to=(700,-1),secs=20),done=lambda:m[0xC728]!=0,tries=2): return
+        if not s.do('wake the guard',goal([(0x728,'!=',0)],to=(700,-1),secs=20),done=lambda:m[0xC728]!=0,tries=2):
+            s.settle();s.tick(0,30)                                       # it can wake an update after the last look
+            if not m[0xC728]: return
         for _ in range(8):
             s.settle();s.tick(0,30);s.settle()
             l=[k for k in range(6) if m[0xC0B6+k]==1 and m[0xC0A1+k]>=8 and abs(m[0xC03C+k]*256+m[0xC04E+k]-m[0xC03B]*256-m[0xC04D])<256]
@@ -223,7 +226,9 @@ class Quest(Bot):
         if magic is not None: s.spell(magic);s.cast=magic
         s.settle();s.say('at the boss');s.save('mid');P['at']=places0
         n0=P.setdefault('start',places0)
-        if not P.get('dead') and m[0xC794]==n0:
+        for turn in range(4):
+            if P.get('dead') or m[0xC794]!=n0: break
+            lives=m[0xC700]
             s.do('wake the boss',goal([(0x728,'!=',0)],to=(700,-1),secs=30),done=lambda:m[0xC728]!=0,tries=4)
             big=[k for k in range(6) if m[0xC0B6+k]==1 and m[0xC0A1+k]>=0x1C]
             if big:
@@ -233,7 +238,7 @@ class Quest(Bot):
                 l=[k for k in range(6) if m[0xC0B6+k]==1 and m[0xC0A1+k]>=8 and abs(m[0xC03C+k]*256+m[0xC04E+k]-m[0xC03B]*256-m[0xC04D])<256]
                 if not m[0xC728] or not l: break
                 k=max(l,key=lambda k:m[0xC0A1+k]);s.say(f'still shut in with {m[0xC0A1+k]:X} life {m[0xC0C2+k]}');s.get('the second half is beaten',[(0xB6+k,'!=',1)],secs=60,boss=k)
-            P['dead']=True;s.save('mid')
+            P['dead']=m[0xC700]==lives;s.save('mid')                      # with a life lost the boss is whole again
         s.get('the crystal is placed',[(0x794,'==',n0-1)],to=(892,150),secs=60)
         for _ in range(400): s.tick(0)
         return s.do('out of the palace',goal([(0x736,'==',2)],term=1,to=(1040,-1),secs=40),done=lambda:m[0xC736]==5)

@@ -36,7 +36,7 @@ About 13,000 lines of Python, checks included. The builder makes a 2 MB ROM (108
 
 | Part | What it does |
 | --- | --- |
-| Game | The whole program, start to credits. A bot played test build 24 to the end: 772,858 updates, about 220 minutes of game time, 0 different |
+| Game | The whole program, start to credits. A bot played test build 31 to the ending: 716,712 updates, about 206 minutes of game time, 0 different. Test build 24 did the same before it |
 | Screen | Full size with a camera that follows, a smaller status bar, menus laid out again for 20 columns, conversations in a box |
 | Options | 24 options made from Redux's optional patches, kept in battery memory |
 | Added | Pause menu with SAVE and QUIT, maps that fill in, five colour schemes, moving water, fades, softer music |
@@ -158,12 +158,15 @@ To run it on a new build:
     WORK=work python3 tools/bot/run.py            # start again to go on after the last finished stage
     python3 tools/check_smooth.py work/scroller.gbc work 1
 
-It needs `pyboy` and a C compiler. The scratch version finished the game on test build 24. The version kept here was tidied afterwards and tried on test build 31: it passed the first palace and reached the second one's rooms, with 0 updates different by the hammer (178,747). "No way found" at a locked door is normal; it fetches a key and comes back.
+It needs `pyboy` and a C compiler. It has finished the game on test builds 24 and 31. "No way found" at a locked door is normal; it fetches a key and comes back.
+
+**When it stops, suspect the bot first.** On test build 31 it stopped twice, both times by its own mistake: it missed that a mini-boss had woken one update late, and it took a blow struck while falling into lava for a win, though Link lost a life and the boss started again. Look at the place in a picture, compare with the log of an earlier run, and check life counts after each fight. Limit how long it may search from one spot; ours spent two hours on a spot that had no way out.
 
 `search.c` holds the way to run 6502 code quickly and the search itself. Those carry over to another NES game. `quest.py` and `run.py` know this game only.
 
 ### Traps in the tests
 
+- **Waiting for a program by its name can wait forever:** the search finds the waiting command itself. Wait for its process number.
 - **A hook can fire twice** when an interrupt lands on it. Count an update only if the game's own counter moved.
 - **PyBoy cannot hook an address again** after the hook was removed. Leave it in.
 - **PyBoy writes a battery file beside the ROM.** Delete it before each test, or give each test its own copy.
@@ -211,7 +214,7 @@ The user found all but the last four.
 
 ## Not tested yet
 
-- [ ] The whole game by bot on builds after test 24 (see [The bot](#the-bot) for how far it got)
+- [ ] The whole game by bot on builds after test 31
 - [ ] Every option through a whole game
 - [ ] The page in Firefox and Safari
 - [ ] mGBA and Gambatte since test build 23

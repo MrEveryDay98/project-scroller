@@ -95,7 +95,7 @@ class Bot:
             if done and done(): break
             if s.cast>=0 and s.m[0xC749]==s.cast: g.cast=1
             w=s.plan(g)
-            if w is None: s.save('fail');s.say(f'{name}: no way found, spots {s.info[0]} steps {s.info[1]} best {s.info[2]} from {s.where()}');g.secs*=1.5;continue
+            if w is None: s.save('fail');s.say(f'{name}: no way found, spots {s.info[0]} steps {s.info[1]} best {s.info[2]} from {s.where()}');g.secs=min(g.secs*1.5,90);continue
             s.lastplan=w;s.lastdiff=s.diff;s.save('pre') if s.debug else None;ok=s.play(w)
             if s.diff!=s.lastdiff: s.say(f'  !! the build and the program differ: {s.first[-1:]}')
             s.settle()
