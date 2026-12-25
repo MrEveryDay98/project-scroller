@@ -35,7 +35,8 @@ This is an unofficial fan project, not connected with Nintendo.
 - `link.py`: packs it all into a 2 MB ROM
 - `webpage.py`, `page/`, `tools/make_page.py`: a page that builds the ROM in a browser, modelled on project-seasonal's
 - `asm.py`, `nescolors.py`: from [project-seasonal](https://github.com/MrEveryDay98/project-seasonal)
-- `tools/`: checks, and tools for finding faults
+- `tools/`: checks, and tools for finding faults; `tools/bot/` plays the whole game by itself and compares every update
+- `docs/lessons.md`: what was learned, for the next project of this kind
 
 ## Building and checking
 
@@ -48,6 +49,8 @@ This is an unofficial fan project, not connected with Nintendo.
     python3 tools/check_rooms.py patched.nes build/scroller.gbc build C 0 0 8 10     # rooms 0 to 7 of the first palaces, 10 seconds each
     python3 tools/check_settings.py patched.nes patches build/scroller.gbc build 0 12
     python3 tools/settings.py patched.nes patches build/scroller.gbc build/mix "TITLE=OLD"   # then compare mix.nes and mix.gbc
+    python3 tools/check_smooth.py build/scroller.gbc build 1                         # frames without movement on the map
+    WORK=build python3 tools/bot/run.py                                              # needs build/patched.nes and a C compiler
     python3 tools/check_state.py patched.nes build/scroller.gbc "300 10:S 60 10:S 60 10:A 20 10:S 60 10:S 300" "60:R 6:B 30"
 
 The builder needs Python and `py65`; the checks also need `pyboy` and `cynes`. `patched.nes` is the ROM with the fan
