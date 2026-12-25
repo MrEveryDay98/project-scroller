@@ -8,6 +8,7 @@ from nescolors import rgb555
 WORLD = 0x505C, 0x664C, 0x9046                          # the squares of each part: runs, a byte each: length and kind
 EXITS = {3: 0x1071B, 4: 0x121F8, 5: 0x1471B}           # four ways out of each room: the room * 4 + the page to arrive on
 WIDE, HIGH = 64, 75
+NO_WAY = {(3, 7, 8), (5, 20, 4), (4, 55, 40)}           # the table has these ways, but there is a wall, nothing, and a fall without an end
 LOOK = {0: "town", 1: "cave", 2: "palace", 3: "road", 4: "sand", 5: "grass", 6: "wood", 7: "swamp", 8: "grave", 9: "road", 10: "earth", 11: "rock", 12: "sea", 13: "shore", 14: "cave", 15: "rock"}
 ORACLE = dict(town=(31, 31, 31), cave=(0, 0, 0), palace=(31, 6, 5), road=(30, 23, 12), sand=(31, 27, 14), grass=(10, 23, 5), wood=(2, 13, 5), swamp=(8, 13, 9), grave=(19, 17, 20), earth=(22, 14, 7),
               rock=(17, 8, 4), sea=(3, 9, 26), shore=(8, 17, 30))
@@ -56,40 +57,46 @@ def picture(prg, part):
     return list(tiles), out, sets
 
 
-def palaces(prg):
-    """[(world, {room: (x, y)}, {(room, next room, page, page there)} of the lifts, {rooms next to each other})]: x in pages, y in floors"""
+def palaces(prg, search=0):
+    """[(world, {room: (x, y)}, {(room, next room, page, page there)} of the lifts, {rooms next to each other}, {lifts that are falls})]: x in pages, y in floors"""
     out = []
     for world, at in EXITS.items():
         ways = [[(prg[at + q * 4 + k] >> 2, prg[at + q * 4 + k] & 3) for k in range(4)] for q in range(63)]
-        go = lambda a: [(k, r, p) for k, (r, p) in enumerate(ways[a]) if r != 63 and (r or p)]
+        go = lambda a: [(k, r, p) for k, (r, p) in enumerate(ways[a]) if r != 63 and (r or p) and (world, a, r) not in NO_WAY]
         seen = set()
         for first in range(63):
             if first in seen or not go(first): continue
-            links, todo, rooms = [], [first], [first]
+            links, todo, rooms, falls = [], [first], [first], set()
             while todo:
                 a = todo.pop(0)
                 for k, r, p in go(a):
                     if k in (1, 2):
-                        back = [q for j, s, q in go(r) if s == a and j == 3 - k]; links.append((a, k, r, (back or [p])[0], p))
+                        # a lift goes both ways; where there is no way back the player falls through a hole, always down, from the page of the same number
+                        back = [q for j, s, q in go(r) if s == a and j == 3 - k]; links.append((a, k if back else 1, r, (back or [p])[0], p)); falls |= {(a, r)} if not back else set()
                     else: links.append((a, k, r, 0, 0))
                     if r not in rooms: rooms.append(r); todo.append(r)
-            seen |= set(rooms); out.append((world, *place(rooms, links)))
+            seen |= set(rooms); out.append((world, *place(rooms, links, LAID.get((world, first)), search), falls))
     return out
 
 
-def place(rooms, links):
-    """Where the rooms go on paper: a lift is as long as it has to be for no two rooms to meet."""
-    tree, into = {}, {rooms[0]: None}; todo = [rooms[0]]
+# The lifts longer than a floor, by the room they lead to, as found by place(..., search=9000); and the one that gets a bend, as the Great
+# Palace's ways do not close on paper
+LAID = {(5, 0): {9: 3, 36: 5, 40: 2, 31: 2}}
+BENT = [{39, 43}, {34, 42}]
+
+
+def place(rooms, links, how=None, search=0):
+    """Where the rooms go on paper: rooms with a door between them side by side, and a lift as long as it has to be for no two rooms to meet.
+    A palace with loops that do not close gets lifts with a bend."""
+    into, todo = {rooms[0]: None}, [rooms[0]]
     while todo:
         a = todo.pop(0)
         for l in links:
-            if l[0] == a and l[2] not in into: into[l[2]] = l; todo.append(l[2])
-    order = list(into); lifts = [r for r in order if into[r] and into[r][1] in (1, 2)]; best = None
+            if l[0] == a and l[2] not in into and {a, l[2]} not in BENT: into[l[2]] = l; todo.append(l[2])
 
-    def lay(long):
+    def lay(into, long):
         at = {}
-        for r in order:
-            l = into[r]
+        for r, l in into.items():
             if not l: at[r] = 0, 0; continue
             a, k, _, here, there = l; x, y = at[a]
             at[r] = (x - 4, y) if k == 0 else (x + 4, y) if k == 3 else (x + here - there, y + (1 if k == 1 else -1) * long.get(r, 1))
@@ -98,21 +105,21 @@ def place(rooms, links):
     def cost(at):
         c = 0; by = {}
         for r, (x, y) in at.items(): by.setdefault(y, []).append(x)
-        for xs in by.values(): xs.sort(); c += sum(500 for a, b in zip(xs, xs[1:]) if b - a < 4)
+        for xs in by.values(): xs.sort(); c += sum(2000 for a, b in zip(xs, xs[1:]) if b - a < 4)
         for a, k, r, here, there in links:
             (x, y), (u, v) = at[a], at[r]
-            if k in (0, 3): c += 40 * ((u, v) != (x + (4 if k else -4), y))
+            if k in (0, 3): c += 900 * ((u, v) != (x + (4 if k else -4), y))
             else:
-                d = (v - y) * (1 if k == 1 else -1); c += 60 * (d < 1) + 40 * (x + here != u + there) + 3 * abs(d - 1)
-                for q, (s, t) in at.items(): c += 80 * (min(y, v) < t < max(y, v) and s <= x + here < s + 4)
-        ys = [y for _, y in at.values()]; return c + 2 * (max(ys) - min(ys))
-    R = random.Random(2); long = {}; now = cost(lay(long)); best = now, dict(long)
-    for n in range(3000 if lifts else 0):
-        new = dict(best[1])
-        for _ in range(R.choice((1, 1, 2, 3))): new[R.choice(lifts)] = R.choice((1, 1, 2, 3, 4))
-        c = cost(lay(new))
-        if c <= best[0]: best = c, new
-    at = lay(best[1]); left, top = min(x for x, _ in at.values()), min(y for _, y in at.values()); at = {r: (x - left, y - top) for r, (x, y) in at.items()}
+                d = (v - y) * (1 if k == 1 else -1); bend = abs(x + here - u - there); c += 900 * (d < 1) + 25 * (bend > 0) + 4 * bend + 4 * abs(d - 1)
+                for q, (s, t) in at.items(): c += 30 * (min(y, v) < t < max(y, v) and s <= x + here < s + 4)
+        ys, xs = [y for _, y in at.values()], [x for x, _ in at.values()]; return c + 2 * (max(ys) - min(ys)) + (max(xs) - min(xs)) // 2
+    lifts = [r for r in into if into[r] and into[r][1] in (1, 2)]; R, long = random.Random(3), how or {}; now = cost(lay(into, long))
+    for _ in range(search):
+        new = {r: n for r, n in {**long, **{R.choice(lifts): R.choice((1, 1, 2, 3, 4, 5, 6, 7, 8)) for _ in range(R.choice((1, 1, 2, 3)))}}.items() if n > 1}; c = cost(lay(into, new))
+        if c <= now: now, long = c, new
+    if search: print(rooms[0], now, long)
+    at = lay(into, long)
+    left, top = min(x for x, _ in at.values()), min(y for _, y in at.values()); at = {r: (x - left, y - top) for r, (x, y) in at.items()}
     lift = {(a, r, h, t) if k == 1 else (r, a, t, h) for a, k, r, h, t in links if k in (1, 2)}; side = {(a, r) if k == 3 else (r, a) for a, k, r, _, _ in links if k in (0, 3)}
     return at, lift, side
 
@@ -120,7 +127,8 @@ def place(rooms, links):
 # $CBFD the map is up: 1 from the menu, 2 by SELECT, 3 the menu comes back after it. $CADC/$CADD scroll, $CADE/$CADF how far it goes, $CAEC/$CAED
 # the player on the map, $CAEE/$CAEF square and $CAF9/$CAFA room last looked at, $CAFB the picture: a part of the world, or 3 for a palace.
 # The part with the mountains is shown without the empty sea in its south, so it begins two rows lower. Work memory bank 5 from $D100: what was seen, 38 bytes for each part of the world (a bit for each 4 by 4 squares), 8 for each of
-# the palaces' three sets of rooms. In the battery memory from $BA00, 144 bytes a saved game (kept and loaded by pause.py).
+# the palaces' three sets of rooms. In the battery memory from $BA00, 144 bytes a saved game (kept and loaded by pause.py): the above, a mark and a sum, without which it
+# is not taken for a map.
 SEEN, SIZE = 0xD100, 138
 CODE = """
  jp m_draw
@@ -452,59 +460,99 @@ mq_clear: push bc
  ld a,(de)
  inc de
  ld b,a
-mq_room: push bc
- ld a,(de)
+mq_room: ld a,(de)
  inc de
- ld b,a
- call mq_place
- ld a,b
- call m_been
- jr z,mq_unseen
+ ld c,a
  ld a,($C561)
- cp b
- ld b,0
+ cp c
  jr nz,mq_other
- call mq_mark
- ld b,1
-mq_other: ld a,(de)
- inc de
- call m_cell
+ ld a,($C04D)
+ rlca
+ rlca
+ and 3
+ ld c,a
+ ld a,($C03B)
+ and 3
+ add a,a
+ add a,a
+ add a,c
+ ld c,a
  ld a,(de)
+ add a,c
+ ld ($CAEC),a
  inc de
- call m_cell
- jr mq_next
-mq_unseen: inc de
+ ld a,(de)
+ ld ($CAED),a
+ dec de
+mq_other: inc de
  inc de
-mq_next: pop bc
  dec b
  jr nz,mq_room
  ld a,(de)
  inc de
  ld b,a
-mq_lift: push bc
+mq_square: push bc
+ call mq_place
  ld a,(de)
+ inc de
+ ld b,a
+ ld a,(de)
+ inc de
+ ld ($CAFD),a
+ ld c,0
+ ld a,1
+ ld ($CAFC),a
+mq_who: ld a,(de)
  inc de
  call m_been
- push af
+ jr nz,mq_yes
  ld a,(de)
- inc de
  call m_been
- pop bc
- jr nz,mq_way
- bit 7,c
- jr z,mq_way
- inc de
- inc de
- inc de
- jr mq_after
-mq_way: call mq_place
- ld a,(de)
- inc de
+ jr z,mq_no
+mq_yes: ld a,($CAFC)
+ or c
+ ld c,a
+mq_no: inc de
+ ld a,($CAFC)
+ add a,a
+ ld ($CAFC),a
+ dec b
+ jr nz,mq_who
+ ld a,c
+ and a
+ jr z,mq_nothing
+ push de
+ dec a
+ add a,e
+ ld e,a
+ jr nc,mq_low
+ inc d
+mq_low: ld a,(de)
+ pop de
+ ld c,a
  ld b,0
+ bit 7,a
+ jr z,mq_first
+ ld b,8
+mq_first: ld a,($CAFD)
+ push hl
+ ld hl,$C561
+ cp (hl)
+ pop hl
+ jr nz,mq_draw
+ inc b
+mq_draw: ld a,c
+ and $7F
  call m_cell
+mq_nothing: ld a,($CAFC)
+ dec a
+ add a,e
+ ld e,a
+ jr nc,mq_after
+ inc d
 mq_after: pop bc
  dec b
- jr nz,mq_lift
+ jr nz,mq_square
  call mq_place
  ld a,(de)
  inc de
@@ -525,37 +573,6 @@ mq_place: ld a,(de)
  inc de
  add a,$9C
  ld h,a
- ret
-mq_mark: ld a,l
- and 31
- add a,a
- ld c,a
- ld a,($C03B)
- and 3
- add a,c
- add a,a
- add a,a
- add a,6
- ld ($CAEC),a
- ld a,h
- and 3
- ld c,a
- ld a,l
- rlca
- rlca
- rlca
- and 7
- ld b,a
- ld a,c
- add a,a
- add a,a
- add a,a
- or b
- add a,a
- add a,a
- add a,a
- add a,16
- ld ($CAED),a
  ret
 m_been: push bc
  push hl
@@ -986,6 +1003,22 @@ mk_one: ld a,(hl+)
  inc de
  dec b
  jr nz,mk_one
+ push bc
+ ld h,d
+ ld a,e
+ sub 138
+ ld l,a
+ jr nc,mk_low
+ dec h
+mk_low: call m_sum
+ ld a,$4D
+ ld (hl+),a
+ ld a,$41
+ ld (hl+),a
+ ld a,e
+ ld (hl+),a
+ ld (hl),d
+ pop bc
 m_end: ld a,c
  ldh ($70),a
  ei
@@ -994,7 +1027,39 @@ m_end: ld a,c
  ld ($CAEE),a
  ld ($CAF9),a
  ret
+m_sum: ld b,138
+ ld de,$1234
+mu_one: ld a,(hl+)
+ add a,e
+ ld e,a
+ ld a,d
+ adc a,b
+ ld d,a
+ dec b
+ jr nz,mu_one
+ ret
 m_load: call m_slot
+ push hl
+ push de
+ push bc
+ ld h,d
+ ld l,e
+ call m_sum
+ ld a,(hl+)
+ cp $4D
+ jr nz,ml_other
+ ld a,(hl+)
+ cp $41
+ jr nz,ml_other
+ ld a,(hl+)
+ cp e
+ jr nz,ml_other
+ ld a,(hl)
+ cp d
+ml_other: pop bc
+ pop de
+ pop hl
+ jr nz,mx_all
 ml_one: ld a,(de)
  ld (hl+),a
  inc de
@@ -1003,12 +1068,54 @@ ml_one: ld a,(de)
  jr m_end
 m_clear: xor a
  call m_slot
- xor a
+mx_all: xor a
 mx_one: ld (hl+),a
  dec b
  jr nz,mx_one
  jr m_end
 """
+
+
+def plan_tiles(prg, shape, first):
+    """Draws the palaces, 4 dots a page and 16 (or 14) a floor. A square of 8 by 8 dots can have parts of several rooms and lifts, and which of them
+    are known differs; so it has a picture for each case. Fills shape and returns the pictures, numbered from first on."""
+    known, pictures, shape["palaces"] = {}, [], []
+    for n, (world, at, lifts, side, falls) in enumerate(palaces(prg)):
+        door = min(at); hall = {door: 11} if world < 5 else {}                                    # the entrance halls end after 41 of 64 columns
+        wide, floors = max(x for x, _ in at.values()) * 4 + 16, max(y for _, y in at.values()) + 1
+        big = wide > 160 or floors > 7; odd = sum(x & 1 for x, _ in at.values()) * 2 > len(at)
+        left, top = (12 if odd else 16, 24) if big else ((160 - wide) // 8 * 4, 24 + (112 - floors * 16) // 16 * 8)
+        if not big and (left // 4 + odd) & 1: left += 4
+        dot = {r: (left + x * 4, top + y * (16 if floors < 15 else 14)) for r, (x, y) in at.items()}; layers = []
+        for a, b, p, there in sorted(lifts):
+            x, y, u, v = dot[a][0] + p * 4 + 1, dot[a][1] + 8, dot[b][0] + there * 4 + 1, dot[b][1]; turn = v - 4 if x != u else v
+            path = [(x + i, j) for i in (0, 1) for j in range(y, turn)] + ([(i, j) for i in range(min(x, u), max(x, u) + 2) for j in (turn, turn + 1)] + [(u + i, j) for i in (0, 1) for j in range(turn, v)] if x != u else [])
+            layers.append(((a, b), {(i, j): 3 for i, j in path if (a, b) not in falls or (i if turn <= j < turn + 2 and x != u else j) & 2}))
+        for r, (x, y) in sorted(dot.items()):
+            w = hall.get(r, 16); s = {(x + i, y + j): 1 if i in (0, w - 1) or j in (0, 7) else 2 for i in range(w) for j in range(8)}
+            for there, i in ((r == door or any(q == r for _, q in side), 0), (any(q == r for q, _ in side), w - 1)):
+                if there: s.update({(x + i, y + j): 2 for j in range(2, 6)})
+            layers.append(((r, r), s))
+        parts = {}
+        for who, s in layers:
+            for (x, y), c in s.items(): parts.setdefault((y // 8) * 32 + x // 8, {}).setdefault(who, {})[x & 7, y & 7] = c
+        squares = {}
+        for c, by in parts.items():
+            who = list(by); tiles = []
+            if len(who) > 4: raise ValueError("too much in one square of a palace's map")
+            for k in range(1, 1 << len(who)):
+                rows = [[0] * 8 for _ in range(8)]
+                for i, q in enumerate(who):
+                    if k >> i & 1:
+                        for (x, y), v in by[q].items(): rows[y][x] = v
+                data = b"".join(bytes(sum((v >> b & 1) << 7 - x for x, v in enumerate(r)) for b in (0, 1)) for r in rows)
+                if data not in known: known[data] = first + len(pictures); pictures.append(data)
+                tiles.append(known[data])
+            own = [a for a, b in who if a == b]; squares[c] = who, own[0] if len(own) == 1 else 255, tiles
+        right, down = max(x for x, _ in dot.values()) + 16, max(y for _, y in dot.values()) + 8
+        if right > 256 or down > 248 or len(squares) > 255: raise ValueError("a palace is too big for its map")
+        shape["palaces"].append((world, dot, squares, max(0, right + 15 - 160) & 0xF8 if big else 0, max(0, down + 15 - 144) & 0xF8 if big else 0))
+    return pictures
 
 
 MARKS = ["00222000 02111200 21133120 21333312 21333312 02133120 00211200 00022000",                      # the player
@@ -1045,29 +1152,19 @@ def source(prg, chr_, scheme):
             for t, p in row: parts += bytes([t & 127, p | (t >> 7) << 3])
     bg = lambda t: chr_[8 * 0x2000 + 0x1000 + t * 16:][:16]; both = lambda a: bytes(a[y // 2 + (y & 1) * 8] for y in range(16))
     draw = lambda rows: b"".join(bytes(sum((int(c) >> n & 1) << 7 - x for x, c in enumerate(r)) for n in (0, 1)) for r in rows)
-    wall, mid = "11111111", ["12222222"] * 6; way = ["12222222"] + ["22222222"] * 4 + ["12222222"]; turn = lambda rows: [r[::-1] for r in rows]; lift = lambda s: [s] * 8
-    own = [bytes(16)] + [draw(r) for r in ([wall] + mid + [wall], [wall] + way + [wall], turn([wall] + mid + [wall]), turn([wall] + way + [wall]), lift("03300000"), lift("00000330"), lift("03300330"))]
+    own = [bytes(16)]
     letters = " ACEGLPRT123456"; code = {c: len(own) + n for n, c in enumerate(letters)}; own += [bytes(16)] + [both(bg(0xDA + ord(c) - 65 if c.isalpha() else 0xD0 + int(c))) for c in letters[1:]]
+    shape = {}; own += plan_tiles(prg, shape, len(own))
+    if len(own) > 250: raise ValueError("too many tiles for the palaces")
     pics[0x3000:0x3000 + 16 * len(own)] = b"".join(own)
     looks.append([[(0, 0, 0), (31, 31, 31), (5, 10, 27), (28, 17, 5)], [(0, 0, 0), (31, 31, 31), (30, 20, 5), (28, 17, 5)]] + [[(0, 0, 0)] * 4] * 6)
     rooms, plans, order = bytearray(b"\xFF" * 192), [], [1, 2, 5, 3, 4, 6, 7]
-    for n, (world, at, lifts, side) in enumerate(palaces(prg)):
-        left = lambda r: at[r][0] // 2 + (at[r][0] & 1); wide, floors = max(map(left, at)) + 2, max(y for _, y in at.values()) + 1; big = wide > 20 or floors * 2 > 16; x0, y0 = (2, 3) if big else ((20 - wide) // 2, 2 + (17 - floors * 2) // 2)
-        cell = lambda x, y: (y0 + y) * 32 + x0 + x; out = bytearray([max(0, (wide + 4 - 20) * 8) & 0xFE if big else 0, max(0, (floors * 2 + 4 - 18) * 8) if big else 0, len(at)]); full = set(); first = min(at)
-        if x0 + wide > 32 or y0 + floors * 2 > 32: raise ValueError("a palace is too big for its map")
-        for r, (_, y) in sorted(at.items()):
-            rooms[(world - 3) * 64 + r] = n; c = cell(left(r), y * 2); full |= {c, c + 1}
-            out += bytes([r]) + c.to_bytes(2, "little") + bytes([2 if r == first or any(b == r for _, b in side) else 1, 4 if any(a == r for a, _ in side) else 3])
-        ways = {}
-        for a, b, p, _ in sorted(lifts):
-            x = left(a) * 2 + p
-            for y in range(at[a][1] * 2 + 1, at[b][1] * 2):
-                c = cell(x // 2, y)
-                if c not in full: k = ways.setdefault(c, [a, b, 0]); k[2] |= 1 << (x & 1)
-        if len(ways) > 255: raise ValueError("too many lifts")
-        out.append(len(ways))
-        for c, (a, b, k) in sorted(ways.items()): out += bytes([a, b]) + c.to_bytes(2, "little") + bytes([4 + k])
-        name = "GREAT PALACE" if order[n] == 7 else f"PALACE {order[n]}"; out += ((1 if not big else 1) * 32 + (20 - len(name)) // 2).to_bytes(2, "little") + bytes([len(name)] + [code[c] for c in name]); plans.append(bytes(out))
+    for n, (world, at, squares, right, down) in enumerate(shape["palaces"]):
+        for r in at: rooms[(world - 3) * 64 + r] = n
+        name = "GREAT PALACE" if order[n] == 7 else f"PALACE {order[n]}"
+        out = bytearray([right, down, len(at)]) + b"".join(bytes([r, x + 4, y + 16]) for r, (x, y) in sorted(at.items())) + bytes([len(squares)])
+        for c, (who, pure, tiles) in sorted(squares.items()): out += c.to_bytes(2, "little") + bytes([len(who), pure]) + b"".join(map(bytes, who)) + bytes(tiles)
+        plans.append(bytes(out + (32 + (20 - len(name)) // 2).to_bytes(2, "little") + bytes([len(name)] + [code[c] for c in name])))
     grey = lambda c, stops: (lambda y: tuple(round(p + (q - p) * (y - min(int(y), len(stops) - 2))) for p, q in zip(stops[min(int(y), len(stops) - 2)], stops[min(int(y), len(stops) - 2) + 1])))((.3 * c[0] + .59 * c[1] + .11 * c[2]) / 31 * (len(stops) - 1))
     schemes_ = [lambda c: c, lambda c: grey(c, [(1, 5, 2), (5, 11, 5), (15, 20, 3), (23, 28, 9)]), lambda c: grey(c, [(0, 0, 0), (31, 31, 31)])]
     pack = lambda c: (c[0] | c[1] << 5 | c[2] << 10).to_bytes(2, "little")
