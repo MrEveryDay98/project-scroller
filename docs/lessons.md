@@ -247,6 +247,7 @@ The last point is there because most of our test scripts lived in a temporary fo
 | --- | --- |
 | Each file and how to run the checks | [README](../README.md) |
 | Memory in use by the runtime | The notes at the top of [`runtime.py`](../runtime.py), [`pause.py`](../pause.py), [`flair.py`](../flair.py) and [`menu.py`](../menu.py) |
+| Status bar, menus and camera | [docs/screen.md](screen.md) |
 | Bot | [`tools/bot/`](../tools/bot) |
 | Builder page | [Live page](https://mreveryday98.github.io/project-scroller-builder/) and [its repository](https://github.com/MrEveryDay98/project-scroller-builder) |
 | The sister project's lessons | [Project Seasonal](https://github.com/MrEveryDay98/project-seasonal/blob/main/docs/lessons.md) |

@@ -37,6 +37,7 @@ This is an unofficial fan project, not connected with Nintendo.
 - `asm.py`, `nescolors.py`: from [project-seasonal](https://github.com/MrEveryDay98/project-seasonal)
 - `tools/`: checks, and tools for finding faults; `tools/bot/` plays the whole game by itself and compares every update
 - `docs/lessons.md`: what was learned, for the next project of this kind
+- `docs/screen.md`: how the NES's screen is fitted: status bar, menus and camera
 
 ## Building and checking
 
